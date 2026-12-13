@@ -1,0 +1,91 @@
+# Ambiente local da triagem de chamados: n8n, PostgreSQL e Mailpit (RNF-01).
+# As portas ficam só em 127.0.0.1. Os segredos vêm do .env, e o Compose
+# recusa subir se algum estiver vazio (D-016).
+name: triagem-chamados
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SENHA:?defina POSTGRES_SENHA no .env}
+      POSTGRES_DB: postgres
+      # Lidas por sql/001_bancos_e_usuarios.sh na primeira subida (D-005).
+      N8N_DB_SENHA: ${N8N_DB_SENHA:?defina N8N_DB_SENHA no .env}
+      ATENDIMENTO_DB_SENHA: ${ATENDIMENTO_DB_SENHA:?defina ATENDIMENTO_DB_SENHA no .env}
+      TZ: America/Sao_Paulo
+    volumes:
+      - postgres_dados:/var/lib/postgresql/data
+      # Os scripts de sql/ só rodam com o volume vazio (D-010).
+      - ./sql:/docker-entrypoint-initdb.d:ro
+    ports:
+      # 5433 no host, porque a 5432 costuma estar ocupada (D-011).
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      # Por TCP: durante o init, o servidor temporário só escuta no socket,
+      # então o serviço só fica saudável depois que os scripts de sql/ rodam.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    environment:
+      TZ: America/Sao_Paulo
+    ports:
+      # Só a interface web. O n8n manda e-mail para mailpit:1025 pela rede do Compose.
+      - "127.0.0.1:8025:8025"
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  n8n:
+    image: n8nio/n8n:3.5.7
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+    environment:
+      # Banco interno do n8n, separado do banco `atendimento` (D-005).
+      DB_TYPE: postgresdb
+      DB_POSTGRESDB_HOST: postgres
+      DB_POSTGRESDB_PORT: 5432
+      DB_POSTGRESDB_DATABASE: n8n
+      DB_POSTGRESDB_USER: n8n
+      DB_POSTGRESDB_PASSWORD: ${N8N_DB_SENHA:?defina N8N_DB_SENHA no .env}
+      # Cifra as credenciais guardadas no n8n. Não a troque depois da primeira subida.
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?defina N8N_ENCRYPTION_KEY no .env}
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://localhost:5678/
+      GENERIC_TIMEZONE: America/Sao_Paulo
+      TZ: America/Sao_Paulo
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      # Retenção das execuções (RNF-02, D-006, D-012): nada das execuções com
+      # sucesso fica guardado; as com erro e as manuais somem depois de 168 horas.
+      EXECUTIONS_DATA_SAVE_ON_SUCCESS: none
+      EXECUTIONS_DATA_SAVE_ON_ERROR: all
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: 168
+    volumes:
+      - n8n_dados:/home/node/.n8n
+    ports:
+      - "127.0.0.1:5678:5678"
+    healthcheck:
+      # Usa o node da imagem, e não wget ou curl, que podem faltar na imagem.
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5678/healthz/readiness').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+
+volumes:
+  postgres_dados:
+  n8n_dados:
