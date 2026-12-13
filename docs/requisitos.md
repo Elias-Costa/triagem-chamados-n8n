@@ -51,7 +51,7 @@ A revisão roda em `revisar-chamado`, que recebe só o texto já sem segredos. O
 | `software` | Instalação, licença, erro em programa de mercado | Suporte |
 | `sistema_interno` | Erro ou dúvida nos sistemas da empresa | Sistemas |
 | `seguranca` | Phishing, vírus, conta invadida, vazamento | Segurança, sempre com revisão |
-| `nao_e_chamado` | Spam, agradecimento, assunto de outro setor | Sempre com revisão |
+| `nao_e_chamado` | Spam, agradecimento, assunto de outro setor | Triagem, sempre com revisão |
 
 O modelo também diz o tipo do chamado: **incidente**, quando algo parou ou quebrou, ou **requisição**, quando a pessoa pede algo novo, como um acesso ou uma instalação.
 
@@ -81,7 +81,7 @@ A matriz e os prazos são política da empresa fictícia, e não uma norma.
 O banco `atendimento` tem cinco tabelas:
 
 - **`chamados`:** protocolo, data, canal, solicitante (nome, e-mail e setor), título, descrição já sem segredos, categoria, tipo, impacto, urgência, prioridade, fila, origem da classificação (modelo ou revisão), situação, prazos e horários de primeira resposta e de solução.
-- **`eventos_chamado`:** cada passo do chamado (aberto, classificado, revisado, encaminhado, assumido, resolvido, avisado e vencido), sem copiar a descrição.
+- **`eventos_chamado`:** cada passo do chamado (aberto, classificado, revisado, encaminhado, assumido, resolvido, encerrado, avisado e vencido), sem copiar a descrição.
 - **`filas`:** a categoria, a equipe e o e-mail da equipe.
 - **`configuracao`:** chaves como `classificacao_automatica`, que começa desligada, o horário útil e os prazos por prioridade. Ela fica no banco porque o n8n bloqueia, por padrão, o acesso dos nós Code às variáveis de ambiente.
 - **`feriados`:** os feriados nacionais de cada ano, buscados uma vez na BrasilAPI. Assim o prazo não depende dela a cada chamado.
