@@ -1,0 +1,19 @@
+{
+  "name": "triagem-chamados-n8n",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Eval da classificação de chamados: conjunto rotulado, script e testes (F1-02, D-021).",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test \"avaliacao/*.test.ts\"",
+    "typecheck": "tsc",
+    "eval": "node --env-file-if-exists=.env avaliacao/avaliar.ts"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.0.2"
+  }
+}

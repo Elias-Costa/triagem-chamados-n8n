@@ -19,13 +19,15 @@ Triagem de chamados de TI com n8n. Os fluxos recebem o chamado por formulário o
 
 ## Comandos
 
-Rodam na raiz do repositório. No Windows, os scripts `.sh` rodam no Git Bash (D-015). Os comandos do eval são definidos na F1-02; atualize esta seção ao concluí-la.
+Rodam na raiz do repositório. No Windows, os scripts `.sh` rodam no Git Bash (D-015). O eval roda no Node 24, sem passo de build (D-021).
 
 Na primeira vez, crie o `.env` com um segredo aleatório em cada valor (D-016). No Git Bash, este comando não sobrescreve um `.env` que já exista:
 
 ```bash
 [ -e .env ] || while IFS= read -r linha; do case "$linha" in [A-Z]*=) echo "$linha$(openssl rand -hex 32)" ;; *) echo "$linha" ;; esac; done < .env.example > .env
 ```
+
+Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `echo "AVALIAR_TOKEN=$(openssl rand -hex 32)" >> .env` e ponha o mesmo valor na credencial Header Auth do fluxo `avaliar`.
 
 | Para | Comando |
 |---|---|
@@ -37,8 +39,13 @@ Na primeira vez, crie o `.env` com um segredo aleatório em cada valor (D-016). 
 | Aplicar um script novo de `sql/` a um volume existente (D-010) | `docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -f /docker-entrypoint-initdb.d/NNN_nome.sql` |
 | Exportar os fluxos para `workflows/` | `scripts/exportar-fluxos.sh` |
 | Importar os fluxos de `workflows/` | `scripts/importar-fluxos.sh` |
+| Instalar as dependências do eval | `npm ci` |
+| Rodar os testes do eval | `npm test` |
+| Checar os tipos do eval | `npm run typecheck` |
+| Rodar o eval contra o n8n local e gravar em `avaliacao/resultados/` | `npm run eval -- --modelo ministral-3:3b` |
+| Testar o eval com poucos chamados, sem gravar | `npm run eval -- --modelo ministral-3:3b --limite 5` |
 
-Endereços, só em `127.0.0.1`: n8n em `http://localhost:5678`, Mailpit em `http://localhost:8025` e PostgreSQL em `localhost:5433` (D-011), com o usuário `atendimento` e a senha `ATENDIMENTO_DB_SENHA` do `.env`. Dentro da rede do Compose, as credenciais do n8n usam `postgres:5432`, no banco `atendimento`, e `mailpit:1025`, um SMTP sem autenticação.
+Endereços, só em `127.0.0.1`: n8n em `http://localhost:5678`, Mailpit em `http://localhost:8025` e PostgreSQL em `localhost:5433` (D-011), com o usuário `atendimento` e a senha `ATENDIMENTO_DB_SENHA` do `.env`. Dentro da rede do Compose, as credenciais do n8n usam `postgres:5432`, no banco `atendimento`, e `mailpit:1025`, um SMTP sem autenticação. O Ollama roda no host, e o n8n o alcança em `http://host.docker.internal:11434`, com o modelo `ministral-3:3b` (D-018).
 
 Os scripts de `sql/` só rodam com o volume do PostgreSQL vazio. `docker compose down -v` apaga o banco e as credenciais do n8n, então nunca o use sem confirmação.
 
@@ -50,6 +57,7 @@ sql/                         # F1-01: banco `atendimento` e tabelas
 scripts/                     # F1-01: exportar e importar os fluxos pela CLI do n8n
 workflows/                   # fluxos exportados, um arquivo por fluxo
 avaliacao/                   # F1-02: conjunto rotulado, script do eval e resultados
+package.json, tsconfig.json  # F1-02: Node e TypeScript do eval (D-021)
 docs/{requisitos.md,decisions.md,adr/}
 ```
 
