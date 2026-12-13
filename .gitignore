@@ -1,0 +1,24 @@
+# Configuração local dos agentes (settings, hooks, rules, skills e plano)
+.claude/
+CLAUDE.local.md
+/.codex/
+/.agents/skills/
+
+# Segredos e ambiente
+.env
+.env.*
+!.env.example
+
+# Node (script do eval)
+node_modules/
+coverage/
+*.log
+npm-debug.log*
+
+# SO / editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*~

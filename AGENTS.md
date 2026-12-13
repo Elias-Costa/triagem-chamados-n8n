@@ -1,0 +1,98 @@
+# triagem-chamados-n8n — instruções para agentes de código
+
+Triagem de chamados de TI com n8n. Os fluxos recebem o chamado por formulário ou webhook, tiram senhas e dados pessoais do texto antes de chamar um LLM e classificam o chamado. A prioridade sai de uma matriz fixa, e os prazos contam o horário útil. Depois os fluxos encaminham o chamado à fila da equipe e controlam os prazos. A classificação automática só é ligada depois de passar num eval com gabarito ([D-004](docs/decisions.md#d-004--quando-ligar-a-classificação-automática)). Pilha: n8n 3.5 em Docker, PostgreSQL, Mailpit e TypeScript no script do eval. Projeto de portfólio, com demonstração local. A F1 (`v0.1.0`) está descrita em [docs/requisitos.md](docs/requisitos.md).
+
+## Papéis e fonte da verdade
+
+- **Você implementa; o humano revisa e faz commit.** Você nunca executa `git commit`, `git push`, `git add` ou qualquer comando que altere índice, histórico, branches ou remoto. Um hook local bloqueia esses comandos.
+- **Fonte da verdade**, em ordem: instruções do humano na conversa → `docs/decisions.md` → `docs/requisitos.md` → fluxos e código existentes. Documento vence código.
+- **Se algo necessário não está explícito nos documentos, PARE e pergunte.** Não suponha nem amplie o escopo. Depois da resposta, registre em `docs/decisions.md` e só então continue. Agrupe as perguntas na fase de planejamento sempre que possível.
+- Leia `docs/decisions.md` no início de toda tarefa; as decisões mais recentes prevalecem. Decisões com status `aberta` são propostas: confirme-as com o humano antes de depender delas.
+- **Plano de implementação**: `.claude/plano-de-implementacao.md` (local, não versionado). Toda tarefa tem um ID (`F1-02`), status, dependências, escopo (**Entrega**) e **Verificação**. Ao iniciar, mude o status para `em andamento`; ao entregar o relatório, para `em revisão`, e preencha **Registro**; `concluída` só quando o humano informar o commit. Não implemente nada fora do campo **Entrega** sem registro em `decisions.md`.
+- **Uso alternado**. O humano pode usar Claude Code ou Codex, um por vez, no mesmo checkout. Na troca durante uma tarefa, o agente que sai anota no **Registro** os arquivos em andamento, as verificações feitas e as decisões pendentes. O próximo lê o plano e confere as alterações com `git status --short` antes de editar.
+
+## Divisão do trabalho nos fluxos
+
+- O humano monta os fluxos no editor do n8n. Você entrega as instruções de montagem nó por nó, o código dos nós Code e o SQL, e revisa o JSON exportado.
+- Não edite à mão os arquivos de `workflows/`: eles saem do n8n pelo script de exportação. Se um ajuste no JSON for inevitável, pergunte antes.
+- Depois de mudar um fluxo, o humano roda a exportação antes do commit.
+
+## Comandos
+
+Os comandos do Compose, da exportação e da importação dos fluxos são definidos na F1-01, e os do eval, na F1-02. Atualize esta seção ao concluir essas tarefas. Regra que já vale: `docker compose down -v` apaga o banco e as credenciais do n8n, então nunca o use sem confirmação.
+
+## Estrutura prevista
+
+```
+compose.yaml, .env.example   # F1-01: n8n, PostgreSQL e Mailpit
+sql/                         # F1-01: banco `atendimento` e tabelas
+scripts/                     # F1-01: exportar e importar os fluxos pela CLI do n8n
+workflows/                   # fluxos exportados, um arquivo por fluxo
+avaliacao/                   # F1-02: conjunto rotulado, script do eval e resultados
+docs/{requisitos.md,decisions.md,adr/}
+```
+
+Os arquivos de regra por área ficam em `.claude/rules/`, que é local e não versionado. As convenções que importam para quem lê o repositório estão nas seções abaixo.
+
+## Convenções que diferem do padrão
+
+- **Idioma**: documentação, mensagens, tabelas, colunas e fluxos em português, com os nomes de `docs/requisitos.md` (`chamados`, `abrir-chamado`, `classificacao_automatica`). Commits em Conventional Commits (`feat(fluxos): …`, `chore(infra): …`, `test(eval): …`, `docs: …`).
+- **Nós Code**: só JavaScript ([D-008](docs/decisions.md#d-008--versões-e-linguagens)). A configuração vem da tabela `configuracao`, e não de variáveis de ambiente, que o n8n bloqueia nos nós Code por padrão.
+- **Nós legados**: não use Function, Cron nem Interval, que saíram na 3.0. Use Code e Schedule Trigger.
+- **Segredos e dados pessoais**: nenhum fluxo manda ao LLM texto sem a remoção de segredos e a máscara (RN-01 e RN-02). Avisos de erro não levam dados do chamado (RF-11).
+- **Fluxos exportados**: sem credenciais e sem dados fixados (pinned data), conforme o RNF-03. Nunca exporte credenciais com `--decrypted` para dentro do repositório.
+- **Banco**: um script de schema já revisado pelo humano nunca é editado; crie o próximo.
+- **Dados de exemplo**: sempre sintéticos. Nenhum dado de pessoa real nos fluxos, nos documentos ou no conjunto do eval.
+
+## Testes e eval
+
+- O eval roda por script contra o n8n local (RNF-04). O humano escreve ou revisa os rótulos do conjunto; nunca gere rótulos com o mesmo modelo que está sendo avaliado.
+- Nunca afrouxe métrica, limiar ou teste nem altere rótulo para "passar". Se um teste ou rótulo parece errado, diga por quê e pergunte.
+
+## Fluxo git
+
+- Você não faz commit. Ao terminar, deixe a árvore de trabalho pronta para revisão e descreva no relatório como ela deve ser commitada (escopo sugerido e mensagem em Conventional Commits).
+- Não crie, troque ou apague branches. Não altere `.git/`.
+- **Não versionados** (`.gitignore`): `.claude/`, `.codex/`, `.agents/skills/` e `.env`. Os dados do n8n ficam em volumes do Docker. `AGENTS.md`, `CLAUDE.md`, `docs/`, `workflows/` e `avaliacao/` **são** versionados e públicos — escreva-os como parte do portfólio.
+
+## Limites
+
+✅ **Sempre**
+- Ler as seções relevantes de `docs/requisitos.md` antes de implementar e citá-las no plano (`RF-03`, `RN-01`, `D-004`).
+- Rodar as verificações da tarefa antes de relatar e mostrar a saída real.
+- Registrar em `docs/decisions.md` toda decisão tomada com o humano.
+- Manter `docs/requisitos.md` coerente com os fluxos quando uma decisão o alterar (após confirmação).
+
+⚠️ **Perguntar antes**
+- Qualquer ponto não explícito ou contraditório nos documentos.
+- Adicionar ou trocar dependência, imagem ou versão, inclusive a do n8n.
+- Alterar o schema, o `compose.yaml`, as portas, o formato do webhook, a matriz de prioridade ou os prazos ([D-003](docs/decisions.md#d-003--prioridade-por-matriz-e-não-pelo-modelo) e [D-009](docs/decisions.md#d-009--horário-útil-e-prazos)).
+- Editar `docs/requisitos.md` ou arquivos de `workflows/`.
+- Apagar arquivos ou rodar comandos destrutivos (`docker compose down -v`, `rm -rf`, `DROP`).
+
+🚫 **Nunca**
+- `git add/commit/push/tag/branch/checkout/switch/stash/reset/rebase/merge/cherry-pick/revert/clean`, `gh repo create`, `gh pr create/merge`, ou contornar o hook que os bloqueia.
+- Versionar segredos, credenciais do n8n ou a `N8N_ENCRYPTION_KEY`; alterar `.env` (só `.env.example`).
+- Desabilitar testes ou afrouxar o eval para "passar".
+- Instalar ferramentas globais na máquina ou alterar configurações fora do repositório.
+- Inventar requisito, campo, categoria ou regra que não esteja nos documentos ou em `decisions.md`.
+
+## Definição de pronto (por tarefa)
+
+1. Entrega cumprida conforme os requisitos citados em **Cobre**.
+2. Verificações da tarefa executadas, com a saída no relatório.
+3. Fluxos alterados exportados para `workflows/` pelo humano e revisados.
+4. Decisões registradas em `docs/decisions.md`; `docs/requisitos.md` atualizado se uma decisão o alterou.
+5. Nenhum arquivo fora do escopo da tarefa alterado.
+
+## Relatório ao terminar
+
+Sempre nesta ordem, em português:
+
+1. **Resumo** — o que foi feito, em 2–4 linhas, citando os RF/RN cobertos.
+2. **Arquivos** — criados / alterados / removidos, com uma linha por arquivo.
+3. **Verificação** — cada comando executado e o resultado (trecho da saída), e as verificações manuais feitas no n8n e no Mailpit.
+4. **Decisões** — entradas `D-nnn` criadas, aceitas ou pendentes (status `aberta`).
+5. **O que revisar primeiro** — os 2–3 pontos de maior risco ou julgamento.
+6. **Commit sugerido** — escopo e mensagem(ns) em Conventional Commits.
+7. **Pendências** — o que ficou fora, por quê, e próximo passo sugerido.
