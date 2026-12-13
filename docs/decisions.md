@@ -55,6 +55,15 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-015](#d-015--scripts-dos-fluxos-em-bash) | 2026-12-13 | Scripts dos fluxos em Bash | aceita | — |
 | [D-016](#d-016--segredos-fora-do-exemplo-de-ambiente) | 2026-12-13 | Segredos fora do exemplo de ambiente | aceita | — |
 | [D-017](#d-017--dono-do-fluxo-fora-da-exportação) | 2026-12-13 | Dono do fluxo fora da exportação | aceita | — |
+| [D-018](#d-018--modelo-da-classificação) | 2026-12-13 | Modelo da classificação | aceita | — |
+| [D-019](#d-019--saída-estruturada-sem-o-parser-do-n8n) | 2026-12-13 | Saída estruturada sem o parser do n8n | aceita | — |
+| [D-020](#d-020--mais-de-um-problema-no-mesmo-chamado) | 2026-12-13 | Mais de um problema no mesmo chamado | aceita | — |
+| [D-021](#d-021--typescript-do-eval-no-node-sem-build) | 2026-12-13 | TypeScript do eval no Node, sem build | aceita | — |
+| [D-022](#d-022--formato-dos-resultados-do-eval) | 2026-12-13 | Formato dos resultados do eval | aceita | — |
+| [D-023](#d-023--autoria-do-conjunto-do-eval) | 2026-12-13 | Autoria do conjunto do eval | aceita | — |
+| [D-024](#d-024--saídas-inválidas-nas-métricas-do-eval) | 2026-12-13 | Saídas inválidas nas métricas do eval | aceita | — |
+| [D-025](#d-025--dados-pessoais-medidos-no-eval) | 2026-12-13 | Dados pessoais medidos no eval | aceita | — |
+| [D-026](#d-026--prompt-sem-ajuste-pelo-conjunto-do-eval) | 2026-12-13 | Prompt sem ajuste pelo conjunto do eval | aceita | — |
 
 ---
 
@@ -304,5 +313,131 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Consequências**: + nenhum fluxo exportado leva o nome, o e-mail ou os ids do dono / − o repositório não mostra a que projeto cada fluxo pertencia, o que não importa numa instância com um único dono.
 - **Y-statement**: No contexto de fluxos exportados para um repositório público, diante de a CLI do n8n incluir o projeto pessoal do dono, com nome e e-mail, decidimos remover o bloco `shared` no script de exportação para não publicar dados pessoais de quem exporta, aceitando perder no JSON a informação do projeto dono.
 - **Documentos afetados**: `scripts/exportar-fluxos.sh`
+- **ADR**: —
+- **Substitui**: —
+
+### D-018 — Modelo da classificação
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O D-002 deixou para a F1-02 a escolha do provedor do LLM, por API ou com o Ollama local. O subfluxo `classificar-chamado` precisa de um modelo, e o eval mede esse modelo.
+- **Opções consideradas**: 1) Claude Haiku 5.5 por API — bom em português e barato, mas exige uma chave e manda o texto mascarado para fora do país (art. 33 da LGPD). 2) Um modelo pequeno da OpenAI por API — tem modo JSON nativo no n8n, com a mesma transferência. 3) Ollama local com o `ministral-3:3b` — nada sai da máquina e não há custo, mas um modelo de 3B pode não passar no limiar do D-004. 4) Google Gemini por API — também com chave e transferência.
+- **Decisão**: Opção 3, com temperatura 0. O n8n chama o Ollama do host em `http://host.docker.internal:11434`, sem mudar o `compose.yaml`. Isso foi conferido em 2026-12-13 no Docker Desktop do Windows, com o Ollama 0.40.22 escutando só em `127.0.0.1`. Como nada sai da máquina, não há transferência internacional a registrar (D-002).
+- **Consequências**: + nenhum texto de chamado sai da máquina, e o eval roda sem chave nem custo / − com um modelo de 3B, a classificação automática pode continuar desligada, como o D-004 prevê; a demonstração passa a exigir o Ollama no host com o modelo baixado; no Linux, sem o Docker Desktop, `host.docker.internal` exige `extra_hosts` no Compose e o Ollama escutando na interface da ponte, o que fica para a F1-06. A extensão do plano que punha no eval um modelo local para comparar com o de API se inverte: o segundo modelo passa a ser o de API.
+- **Y-statement**: No contexto de um classificador que recebe chamados de TI já mascarados, diante da escolha entre um modelo por API e um modelo local, decidimos usar o `ministral-3:3b` no Ollama local para que nenhum texto saia da máquina e o eval rode sem custo, aceitando uma qualidade que pode manter a classificação automática desligada.
+- **Documentos afetados**: plano da F1 (extensões) · README (F1-06: pré-requisitos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-019 — Saída estruturada sem o parser do n8n
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-02 pede "LLM com saída estruturada". A §2.2 manda a conferência sem modelo reprovar o JSON inválido, e a verificação da F1-05 espera que uma falha do LLM, como uma chave inválida, dispare o fluxo de erro. No n8n 3.5.7, o Structured Output Parser põe o esquema no prompt e lança um erro quando o JSON não confere, antes da conferência. Isso foi conferido no código da Basic LLM Chain.
+- **Opções consideradas**: 1) Basic LLM Chain sem o parser, com o Ollama em `format: json` e o esquema no prompt, e um nó Code que faz o parse e confere — o JSON inválido vira reprovação e a falha da API continua sendo erro, mas o n8n não impõe o esquema. 2) O parser com "On Error: continuar pela saída de erro" — o n8n valida, mas o JSON inválido e a falha da API caem na mesma saída, e separá-los pelo texto do erro é frágil. 3) O parser padrão — o JSON inválido para a execução, contra a §2.2, e o eval não conta as saídas inválidas.
+- **Decisão**: Opção 1. A saída estruturada é o modo JSON do Ollama, com o esquema e os valores do D-013 no prompt. O nó Code "Conferir e priorizar" confere o esquema. Com o `format: json`, a Basic LLM Chain do n8n 3.5.7 faz ela mesma o parse da resposta, e o Ollama restringe a geração a JSON válido. Assim, a conferência reprova o JSON que não segue o esquema: o que não é objeto e o que tem campo faltando, campo a mais ou valor fora da lista. Uma resposta cortada, a única que quebra a sintaxe, vira erro de execução, e o modelo tem um limite de tokens para a geração não travar. Esse ponto foi confirmado pelo humano em 2026-12-13, depois da leitura do código da chain.
+- **Consequências**: + o JSON fora do esquema manda o chamado à revisão, a falha da API chega ao `avisar-erro`, e o eval conta as saídas inválidas, inclusive as execuções com erro / − uma resposta cortada vira erro de execução, e não revisão, e a F1-03 precisa tratar o chamado cuja classificação falhou; o esquema é conferido depois, e não imposto durante a geração; trocar de provedor exige ligar o modo JSON do novo modelo.
+- **Y-statement**: No contexto de um LLM que precisa devolver a classificação em JSON, diante de o parser do n8n transformar um JSON inválido em erro de execução, decidimos usar o modo JSON do Ollama e conferir o esquema num nó Code para que o JSON inválido vá à revisão e a falha da API continue sendo erro, aceitando que o esquema não é imposto durante a geração.
+- **Documentos afetados**: `workflows/classificar-chamado.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-020 — Mais de um problema no mesmo chamado
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A §2.2 manda a conferência sem modelo reprovar o chamado que traz mais de um problema, mas os documentos não diziam de onde vem esse sinal. O modelo só devolvia categoria, tipo, impacto e urgência.
+- **Opções consideradas**: 1) Um campo booleano `mais_de_um_problema` — simples de conferir e de medir, mas muda a §2. 2) A lista das categorias de cada problema — dá mais informação à revisão, mas aumenta o esquema, o que pesa para um modelo de 3B. 3) Uma regra por palavras no nó Code — não muda o esquema, mas é frágil e erra nos dois sentidos.
+- **Decisão**: Opção 1. O modelo devolve também `mais_de_um_problema`, e a conferência reprova o chamado quando o campo vem `true`. Se o campo faltar ou não for booleano, a saída é inválida.
+- **Consequências**: + um sinal explícito, que a revisão e o eval enxergam / − depende de o modelo perceber o segundo problema. O gabarito não tem esse campo, porque os rótulos continuam a ser categoria, tipo, impacto e urgência. O eval mostra, no caso difícil `dois_problemas`, quantos chamados o modelo marcou.
+- **Y-statement**: No contexto de uma conferência sem modelo que precisa reprovar chamados com dois problemas, diante da falta de um sinal para isso, decidimos pedir ao modelo o campo booleano `mais_de_um_problema` para ter um sinal explícito e mensurável, aceitando depender de o modelo perceber o segundo problema.
+- **Documentos afetados**: requisitos.md §2 (linha do `classificar-chamado`) e §2.2
+- **ADR**: —
+- **Substitui**: —
+
+### D-021 — TypeScript do eval no Node, sem build
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O D-008 pôs o eval em TypeScript, e a F1-02 tinha de dizer como rodá-lo. A máquina de desenvolvimento tem o Node 24.21, que roda arquivos `.ts` removendo os tipos, sem flag.
+- **Opções consideradas**: 1) Node nativo, com `node --test`, e `typescript` e `@types/node` como dependências de desenvolvimento só para o `tsc --noEmit` — só o Node roda, mas a sintaxe tem de ser apagável (sem `enum`), e os imports levam `.ts`. 2) `tsx` e Vitest — mais recursos de teste, com mais dependências. 3) Compilar com o `tsc` e rodar o JS — funciona em qualquer Node, com um passo de build e uma pasta `dist/`.
+- **Decisão**: Opção 1, com Node 24 ou mais novo (`engines`) e o `package.json` na raiz, para que o `npm test` da verificação rode dali.
+- **Consequências**: + nenhuma dependência em execução e nenhum passo de build / − sem `enum`, `namespace` nem propriedades de parâmetro no código; a checagem de tipos é um comando à parte (`npm run typecheck`).
+- **Y-statement**: No contexto de um eval em TypeScript numa máquina com Node 24, diante da escolha de como rodá-lo, decidimos usar a remoção de tipos e o executor de testes do próprio Node, com o `tsc` só para checar os tipos, para não ter dependência em execução nem passo de build, aceitando os limites da sintaxe apagável.
+- **Documentos afetados**: `package.json` · `tsconfig.json` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-022 — Formato dos resultados do eval
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RNF-04 pede os resultados do eval versionados, e a F1-02 tinha de definir o formato. O repositório é público, e os resultados servem de evidência para ligar a classificação automática (D-004).
+- **Opções consideradas**: 1) Um JSON e um Markdown por execução, nomeados por data e modelo — cada rodada fica como evidência, mas os arquivos se acumulam. 2) Só um JSON por execução — completo, mas ruim de ler no repositório. 3) Um par de arquivos por modelo, sobrescrito a cada rodada — pasta enxuta, com o histórico só no git.
+- **Decisão**: Opção 1, em `avaliacao/resultados/AAAA-MM-DD-<modelo>.json` e `.md`, com sufixo `-2`, `-3` quando o nome já existir. O JSON traz as métricas do modelo e da referência e, para cada chamado, o gabarito, a saída do modelo, a prioridade, a conferência e o texto que foi ao modelo. O Markdown resume as métricas, a comparação com a referência e o veredito do D-004.
+- **Consequências**: + o README e o D-004 apontam para uma rodada fixa / − a pasta cresce a cada rodada versionada.
+- **Y-statement**: No contexto de resultados do eval que servem de evidência num repositório público, diante da escolha entre guardar cada rodada e sobrescrever a última, decidimos gravar um JSON e um Markdown por execução, nomeados por data e modelo, para que cada decisão aponte para uma rodada fixa, aceitando que a pasta cresça.
+- **Documentos afetados**: `avaliacao/resultados/`
+- **ADR**: —
+- **Substitui**: —
+
+### D-023 — Autoria do conjunto do eval
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` diz que o humano escreve ou revisa os rótulos e que o modelo avaliado nunca os gera, e o plano da F1-02 pede chamados "rotulados pelo humano". Faltava dizer quem escreve os textos e os rótulos.
+- **Opções consideradas**: 1) O agente escreve os textos e os rótulos, e o humano revisa cada rótulo — mais rápido, com risco de o humano se ancorar na proposta. 2) O humano escreve tudo — mais independente e mais trabalhoso. 3) O agente escreve os textos e o humano rotula — rótulos independentes, com cerca de 360 escolhas para o humano.
+- **Decisão**: Opção 1. O agente de código (Claude) escreve os textos sintéticos e propõe os rótulos. O modelo avaliado é outro, o `ministral-3:3b` (D-018). Cada chamado traz `revisado: false` até o humano conferir o rótulo e trocar para `true`, e o script do eval se recusa a rodar enquanto houver algum `false`.
+- **Consequências**: + menos trabalho para o humano, sem que nenhum rótulo entre no eval sem conferência / − risco de ancoragem na proposta do agente; textos escritos por um LLM tendem a ser mais limpos que chamados reais.
+- **Y-statement**: No contexto de um conjunto de pelo menos 80 chamados rotulados, diante do custo de o humano escrever tudo, decidimos que o agente escreve os textos e propõe os rótulos e que o humano confere cada um para ter o conjunto mais cedo sem rótulo sem revisão, aceitando o risco de ancoragem.
+- **Documentos afetados**: `avaliacao/chamados.jsonl` · `avaliacao/avaliar.ts`
+- **ADR**: —
+- **Substitui**: —
+
+### D-024 — Saídas inválidas nas métricas do eval
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O limiar do D-004 fala em acerto de categoria, chamados de segurança "com outra categoria" e chamados críticos ou altos "com prioridade baixa". Uma saída inválida, por JSON quebrado ou valor fora da lista, não tem categoria nem prioridade e, na operação, iria à revisão. Os documentos não diziam como ela conta.
+- **Opções consideradas**: 1) Erro em todas as métricas, com o total no denominador — a leitura mais rigorosa. 2) Erro só no acerto, fora das duas métricas de tolerância zero — leitura literal, mais branda. 3) Fora do denominador, contada à parte — infla o acerto, o que é afrouxar a métrica.
+- **Decisão**: Opção 1. O denominador é sempre o total de chamados. Uma saída inválida é erro no acerto de categoria e de prioridade. Num chamado de `seguranca`, conta como segurança perdida, e num chamado crítico ou alto, como "saiu baixa".
+- **Consequências**: + o limiar só passa se o modelo acertar de fato, sem contar com a revisão para cobrir as falhas / − um modelo que erra o formato com frequência é reprovado, mesmo que a revisão salvasse esses chamados.
+- **Y-statement**: No contexto do limiar que liga a classificação automática, diante de saídas inválidas que não têm categoria nem prioridade, decidimos contá-las como erro em todas as métricas para que o limiar meça só o que o modelo acerta, aceitando reprovar um modelo cujas falhas de formato a revisão absorveria.
+- **Documentos afetados**: `avaliacao/metricas.ts`
+- **ADR**: —
+- **Substitui**: —
+
+### D-025 — Dados pessoais medidos no eval
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-02 cobre o RN-02, que pede nome, e-mail, telefone e CPF do solicitante mascarados antes do modelo, mas a Entrega só pede que o eval conte os segredos que chegaram ao modelo.
+- **Opções consideradas**: 1) Contar os dados pessoais que chegaram ao modelo, como número informativo, fora do limiar do D-004 — prova o RN-02 de ponta a ponta sem mudar o D-004. 2) Contar e pôr no limiar — mais rigoroso, mas cria uma decisão que substitui o D-004. 3) Não contar — fica só o que a Entrega pede, e o RN-02 é conferido à mão.
+- **Decisão**: Opção 1. Cada chamado do conjunto lista os dados pessoais plantados no texto: o nome do solicitante e cada e-mail, telefone e CPF. O eval conta os chamados em que algum deles chegou ao texto que foi ao modelo. Nomes de terceiros ficam de fora, porque o D-002 aceita que passem.
+- **Consequências**: + um vazamento aparece no resultado de cada rodada / − como fica fora do limiar, um vazamento não impede ligar a classificação automática; ele é tratado como defeito do nó Code.
+- **Y-statement**: No contexto de um eval que já mede os segredos que chegam ao modelo, diante de o RN-02 não ter medida automática, decidimos contar também os dados pessoais plantados que chegam ao modelo, como número informativo, para provar o RN-02 a cada rodada, aceitando que um vazamento não bloqueie a classificação automática.
+- **Documentos afetados**: `avaliacao/chamados.jsonl` · `avaliacao/metricas.ts`
+- **ADR**: —
+- **Substitui**: —
+
+### D-026 — Prompt sem ajuste pelo conjunto do eval
+
+- **Data**: 2026-12-13
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Antes da montagem dos fluxos, o agente rodou uma prévia do eval, com os rótulos ainda não revisados. A prévia usou os mesmos nós Code e o mesmo prompt, chamando o Ollama direto, sem o n8n. Em 5 dos 10 chamados de `nao_e_chamado`, o `ministral-3:3b` repetiu "nao_e_chamado" em tipo, impacto e urgência, e a conferência reprovou essas saídas como inválidas (D-019 e D-024). O prompt tinha sido escrito só a partir dos requisitos. Ajustá-lo agora usaria o próprio conjunto do eval para melhorar o resultado.
+- **Opções consideradas**: 1) Manter o prompt na primeira rodada oficial — o resultado mede o prompt sem contaminação, e um ajuste vira uma rodada nova, registrada à parte. 2) Ajustar já, com uma linha genérica que manda preencher sempre os cinco campos com valores das listas — corrige o formato, e não o julgamento, mas foi motivado por uma rodada sobre o próprio conjunto.
+- **Decisão**: Opção 1. A primeira rodada oficial usa o prompt como foi escrito. Um ajuste posterior entra numa decisão própria, com uma nova rodada gravada ao lado da primeira (D-022) e, de preferência, medida com chamados que não estavam no conjunto.
+- **Consequências**: + a primeira rodada é uma medida limpa, e os ajustes seguintes mostram um antes e depois / − a primeira rodada já sai com saídas inválidas que um ajuste simples talvez evitasse.
+- **Y-statement**: No contexto de uma prévia que revelou uma falha de formato do modelo, diante do risco de ajustar o prompt ao próprio conjunto do eval, decidimos manter o prompt na primeira rodada oficial para medi-lo sem contaminação, aceitando saídas inválidas que um ajuste simples talvez evitasse.
+- **Documentos afetados**: `workflows/classificar-chamado.json` (prompt) · `avaliacao/resultados/`
 - **ADR**: —
 - **Substitui**: —

@@ -13,7 +13,7 @@ Fora do escopo (D-001): resolver o chamado, conversar com o usuário e substitui
 | Fluxo | Gatilho | O que faz |
 |---|---|---|
 | `abrir-chamado` | Formulário do próprio n8n (Form Trigger) e webhook JSON com autenticação por cabeçalho | Valida o chamado, tira os segredos do texto, grava com protocolo e chama `classificar-chamado`. Depois calcula prioridade e prazos, encaminha direto ou manda à revisão, avisa a fila e confirma a abertura ao solicitante |
-| `classificar-chamado` | Chamado por outro fluxo | Mascara os dados pessoais e pede ao LLM, em saída estruturada, categoria, tipo, impacto e urgência. Confere a saída sem modelo e aplica a matriz de prioridade |
+| `classificar-chamado` | Chamado por outro fluxo | Mascara os dados pessoais e pede ao LLM, em saída estruturada, categoria, tipo, impacto, urgência e se o chamado traz mais de um problema (D-020). Confere a saída sem modelo e aplica a matriz de prioridade |
 | `revisar-chamado` | Chamado por `abrir-chamado`, que não espera por ele | Manda à triagem um formulário para confirmar ou corrigir categoria, impacto e urgência, e conclui o encaminhamento depois da resposta |
 | `avaliar` | Webhook com autenticação por cabeçalho | Roda `classificar-chamado` sem gravar nem mandar e-mail. O script do eval chama este fluxo |
 | `atualizar-chamado` | Formulário interno, com autenticação básica | A equipe assume, resolve ou encerra o chamado. O fluxo registra os horários e avisa o solicitante da solução |
@@ -37,7 +37,7 @@ A revisão roda em `revisar-chamado`, que recebe só o texto já sem segredos. O
 
 - todos os chamados, enquanto a classificação automática estiver desligada;
 - sempre, os de `seguranca` e `nao_e_chamado`;
-- os que a conferência sem modelo reprovar, por terem categoria, impacto ou urgência fora da lista, JSON inválido ou mais de um problema no mesmo chamado.
+- os que a conferência sem modelo reprovar, por terem categoria, tipo, impacto ou urgência fora da lista, JSON inválido ou mais de um problema no mesmo chamado, que o modelo indica no campo `mais_de_um_problema` (D-019 e D-020).
 
 ## 3. Categorias
 
