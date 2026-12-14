@@ -1,0 +1,460 @@
+{
+  "updatedAt": "2026-12-14T19:26:38.982Z",
+  "createdAt": "2026-12-14T17:58:44.256Z",
+  "id": "RevisarChamF1030",
+  "name": "revisar-chamado",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "c7e102a2-7001-4f5d-96f2-ae67a4ca2fce",
+      "name": "When Executed by Another Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "fd35276a-ebca-40d5-92be-57516ab108cb",
+      "name": "Ler chamado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Lê o chamado em revisão, já sem segredos (requisitos.md §2.2, D-006), e o\n-- e-mail da equipe Triagem (D-014).\nSELECT c.id, c.protocolo, c.canal, c.titulo, c.descricao,\n       c.solicitante_nome, c.solicitante_email, c.solicitante_setor,\n       to_char(c.aberto_em AT TIME ZONE (SELECT valor ->> 'fuso' FROM configuracao WHERE chave = 'horario_util'),\n               'DD/MM/YYYY \"às\" HH24:MI') AS aberto_em_texto,\n       (SELECT email FROM filas WHERE equipe = 'Triagem' LIMIT 1) AS triagem_email\nFROM chamados c\nWHERE c.id = $1 AND c.situacao = 'em_revisao';",
+        "options": {
+          "queryReplacement": "={{ [ $json.chamado_id ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "2c6c95e6-86dd-4e32-9d82-78338f333d1a",
+      "name": "Montar revisão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Montar revisão\" (Run Once for Each Item), do subfluxo revisar-chamado.\n// Monta o e-mail da revisão com o chamado já sem segredos e a sugestão do\n// modelo, que vem marcada no formulário (requisitos.md §2.2, D-037). O nó de\n// e-mail escapa o HTML da mensagem.\nconst pedido = $('When Executed by Another Workflow').first().json;\nconst chamado = $input.item.json;\nconst sugestao = pedido.sugestao; // null quando o modelo falhou ou deu uma saída inválida\nconst canal = chamado.canal === 'webhook' ? 'pelo webhook' : 'pelo formulário';\n\nconst linhasDaSugestao = sugestao\n  ? [\n      `Sugestão do modelo: categoria ${sugestao.categoria}, tipo ${sugestao.tipo}, ` +\n        `impacto ${sugestao.impacto} e urgência ${sugestao.urgencia}, ` +\n        `o que dá a prioridade ${pedido.prioridade} pela matriz. Ela já vem marcada no formulário.`,\n    ]\n  : ['O modelo não deu uma sugestão válida. Escolha cada campo no formulário.'];\n\nconst mensagem = [\n  `Chamado ${chamado.protocolo}, aberto em ${chamado.aberto_em_texto} ${canal}.`,\n  `Solicitante: ${chamado.solicitante_nome} (${chamado.solicitante_setor}), ${chamado.solicitante_email}`,\n  '',\n  `Título: ${chamado.titulo}`,\n  'Descrição:',\n  chamado.descricao,\n  '',\n  ...linhasDaSugestao,\n  '',\n  'Veio à revisão porque:',\n  ...pedido.motivos.map((motivo) => `- ${motivo}`),\n  '',\n  'Confirme ou corrija a classificação no formulário. A prioridade sai da matriz de impacto e urgência.',\n].join('\\n');\n\nreturn {\n  json: {\n    chamado_id: chamado.id,\n    protocolo: chamado.protocolo,\n    triagem_email: chamado.triagem_email,\n    mensagem,\n    padrao: {\n      categoria: sugestao?.categoria ?? '',\n      tipo: sugestao?.tipo ?? '',\n      impacto: sugestao?.impacto ?? '',\n      urgencia: sugestao?.urgencia ?? '',\n    },\n  },\n};\n"
+      }
+    },
+    {
+      "id": "3e90d294-5a31-48ee-b80c-99be7e47e803",
+      "name": "Pedir revisão",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "webhookId": "f6b4995b-a0a8-4e93-8940-56075146f502",
+      "parameters": {
+        "operation": "sendAndWait",
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $json.triagem_email }}",
+        "subject": "=Revisão do chamado {{ $json.protocolo }}",
+        "message": "={{ $json.mensagem }}",
+        "responseType": "customForm",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Categoria",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "acesso"
+                  },
+                  {
+                    "option": "hardware"
+                  },
+                  {
+                    "option": "impressora"
+                  },
+                  {
+                    "option": "rede"
+                  },
+                  {
+                    "option": "email_colaboracao"
+                  },
+                  {
+                    "option": "software"
+                  },
+                  {
+                    "option": "sistema_interno"
+                  },
+                  {
+                    "option": "seguranca"
+                  },
+                  {
+                    "option": "nao_e_chamado"
+                  }
+                ]
+              },
+              "defaultValue": "={{ $('Montar revisão').first().json.padrao.categoria }}",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Tipo",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "incidente"
+                  },
+                  {
+                    "option": "requisicao"
+                  }
+                ]
+              },
+              "defaultValue": "={{ $('Montar revisão').first().json.padrao.tipo }}",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Impacto",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "uma_pessoa"
+                  },
+                  {
+                    "option": "um_setor"
+                  },
+                  {
+                    "option": "empresa_toda"
+                  }
+                ]
+              },
+              "defaultValue": "={{ $('Montar revisão').first().json.padrao.impacto }}",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Urgência",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "pode_esperar"
+                  },
+                  {
+                    "option": "atrapalha_trabalho"
+                  },
+                  {
+                    "option": "impede_trabalho"
+                  }
+                ]
+              },
+              "defaultValue": "={{ $('Montar revisão').first().json.padrao.urgencia }}",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {
+          "appendAttribution": false,
+          "messageButtonLabel": "Revisar a classificação",
+          "responseFormTitle": "=Revisão do chamado {{ $('Montar revisão').first().json.protocolo }}",
+          "responseFormDescription": "Confirme ou corrija a classificação. A prioridade sai da matriz de impacto e urgência.",
+          "responseFormButtonLabel": "Confirmar"
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "bdc8efca-0fb2-4c10-a4f3-3320472eaed8",
+      "name": "Conferir revisão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Conferir revisão\" (Run Once for Each Item), do subfluxo revisar-chamado.\n// Confere a resposta da triagem e calcula a prioridade pela matriz, e nunca\n// por escolha direta (requisitos.md §4, RN-03, D-003). As listas e a matriz\n// são as mesmas do nó \"Conferir e priorizar\" do classificar-chamado (D-013).\nconst VALORES = {\n  categoria: ['acesso', 'hardware', 'impressora', 'rede', 'email_colaboracao', 'software', 'sistema_interno', 'seguranca', 'nao_e_chamado'],\n  tipo: ['incidente', 'requisicao'],\n  impacto: ['uma_pessoa', 'um_setor', 'empresa_toda'],\n  urgencia: ['pode_esperar', 'atrapalha_trabalho', 'impede_trabalho'],\n};\n\n// Impacto × urgência → prioridade (requisitos.md §4).\nconst MATRIZ = {\n  uma_pessoa: { pode_esperar: 'baixa', atrapalha_trabalho: 'baixa', impede_trabalho: 'media' },\n  um_setor: { pode_esperar: 'baixa', atrapalha_trabalho: 'media', impede_trabalho: 'alta' },\n  empresa_toda: { pode_esperar: 'media', atrapalha_trabalho: 'alta', impede_trabalho: 'critica' },\n};\n\nconst pedido = $('When Executed by Another Workflow').first().json;\n// O formulário devolve os campos pelo rótulo.\nconst resposta = $input.item.json.data ?? {};\nconst revisao = {\n  categoria: resposta['Categoria'],\n  tipo: resposta['Tipo'],\n  impacto: resposta['Impacto'],\n  urgencia: resposta['Urgência'],\n};\nfor (const [campo, valores] of Object.entries(VALORES)) {\n  if (!valores.includes(revisao[campo])) {\n    throw new Error(`A resposta da revisão trouxe ${campo} fora da lista.`);\n  }\n}\n\nconst depois = { ...revisao, prioridade: MATRIZ[revisao.impacto][revisao.urgencia] };\nconst antes = pedido.sugestao\n  ? {\n      categoria: pedido.sugestao.categoria,\n      tipo: pedido.sugestao.tipo,\n      impacto: pedido.sugestao.impacto,\n      urgencia: pedido.sugestao.urgencia,\n      prioridade: pedido.prioridade,\n    }\n  : null;\nconst alterou = antes === null || Object.keys(depois).some((campo) => antes[campo] !== depois[campo]);\n\nreturn {\n  json: { chamado_id: pedido.chamado_id, ...depois, antes, depois, alterou },\n};\n"
+      }
+    },
+    {
+      "id": "84924b00-421f-4409-b415-1b999a7b8005",
+      "name": "Registrar revisão",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Registra o evento `revisado`, com a classificação antes e depois (RF-10).\nINSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\nVALUES ($1, 'revisado', $2::jsonb)\nRETURNING chamado_id;",
+        "options": {
+          "queryReplacement": "={{ [ $json.chamado_id, { antes: $json.antes, depois: $json.depois, alterou: $json.alterou } ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "25d80d39-d759-4261-b20b-293aa3380a86",
+      "name": "Encaminhar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Encaminha o chamado à fila da categoria, com a prioridade da matriz e os\n-- prazos em horário útil contados desde a abertura (RF-04, D-029, D-035), e\n-- registra o evento `encaminhado` (RF-10). Os anos do prazo que faltam em\n-- `feriados` ficam no evento (D-036). A mesma consulta roda no abrir-chamado\n-- e no revisar-chamado.\nWITH cfg AS (\n    SELECT (SELECT valor ->> 'fuso' FROM configuracao WHERE chave = 'horario_util') AS fuso,\n           (SELECT valor -> $6::text FROM configuracao WHERE chave = 'prazos') AS horas\n),\ndestino AS (\n    SELECT equipe, email FROM filas WHERE categoria = $2\n),\natualizado AS (\n    UPDATE chamados c\n    SET categoria = $2,\n        tipo = $3,\n        impacto = $4,\n        urgencia = $5,\n        prioridade = $6,\n        fila = destino.equipe,\n        origem_classificacao = $7,\n        situacao = 'encaminhado',\n        prazo_primeira_resposta = prazo_util(c.aberto_em, (cfg.horas ->> 'primeira_resposta_horas')::numeric),\n        prazo_solucao = prazo_util(c.aberto_em, (cfg.horas ->> 'solucao_horas')::numeric)\n    FROM cfg, destino\n    WHERE c.id = $1 AND c.situacao IN ('aberto', 'em_revisao')\n    RETURNING c.*, destino.email AS fila_email, cfg.fuso\n),\nevento AS (\n    INSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\n    SELECT a.id, 'encaminhado', jsonb_build_object(\n        'fila', a.fila,\n        'prioridade', a.prioridade,\n        'origem_classificacao', a.origem_classificacao,\n        'prazo_primeira_resposta', a.prazo_primeira_resposta,\n        'prazo_solucao', a.prazo_solucao,\n        'feriados_faltando', to_jsonb(ARRAY(\n            SELECT ano\n            FROM generate_series(extract(year FROM a.aberto_em AT TIME ZONE a.fuso)::int,\n                                 extract(year FROM a.prazo_solucao AT TIME ZONE a.fuso)::int) AS ano\n            WHERE NOT EXISTS (SELECT 1 FROM feriados f WHERE extract(year FROM f.data) = ano)\n        ))\n    )\n    FROM atualizado a\n)\nSELECT a.id, a.protocolo, a.titulo, a.descricao,\n       a.solicitante_nome, a.solicitante_email, a.solicitante_setor,\n       a.categoria, a.tipo, a.impacto, a.urgencia, a.prioridade, a.fila, a.fila_email,\n       CASE a.categoria\n           WHEN 'acesso' THEN 'Acesso'\n           WHEN 'hardware' THEN 'Hardware'\n           WHEN 'impressora' THEN 'Impressora'\n           WHEN 'rede' THEN 'Rede'\n           WHEN 'email_colaboracao' THEN 'E-mail e colaboração'\n           WHEN 'software' THEN 'Software'\n           WHEN 'sistema_interno' THEN 'Sistema interno'\n           WHEN 'seguranca' THEN 'Segurança'\n           WHEN 'nao_e_chamado' THEN 'Não é chamado de TI'\n       END AS categoria_texto,\n       CASE a.prioridade\n           WHEN 'baixa' THEN 'Baixa'\n           WHEN 'media' THEN 'Média'\n           WHEN 'alta' THEN 'Alta'\n           WHEN 'critica' THEN 'Crítica'\n       END AS prioridade_texto,\n       to_char(a.prazo_primeira_resposta AT TIME ZONE a.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS prazo_primeira_resposta_texto,\n       to_char(a.prazo_solucao AT TIME ZONE a.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS prazo_solucao_texto\nFROM atualizado a;",
+        "options": {
+          "queryReplacement": "={{ [ $('Conferir revisão').first().json.chamado_id, $('Conferir revisão').first().json.categoria, $('Conferir revisão').first().json.tipo, $('Conferir revisão').first().json.impacto, $('Conferir revisão').first().json.urgencia, $('Conferir revisão').first().json.prioridade, 'revisao' ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "6bde83b7-4da8-4cf2-9073-0577f972f0a2",
+      "name": "Avisar a fila?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "31e0e2c6-1518-49d5-81c8-0e2d75026d20",
+              "leftValue": "={{ $('Encaminhar').first().json.categoria }}",
+              "rightValue": "nao_e_chamado",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "015549bd-f66e-42f6-b036-81f810a1b5e5",
+      "name": "Avisar a fila",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        -100
+      ],
+      "webhookId": "8247de46-72ca-4a46-a5d1-215006f7d975",
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $('Encaminhar').first().json.fila_email }}",
+        "subject": "=[{{ $('Encaminhar').first().json.protocolo }}] Chamado de prioridade {{ $('Encaminhar').first().json.prioridade_texto.toLowerCase() }}: {{ $('Encaminhar').first().json.titulo }}",
+        "emailFormat": "text",
+        "text": "=Chamado {{ $('Encaminhar').first().json.protocolo }} encaminhado à equipe {{ $('Encaminhar').first().json.fila }}.\n\nPrioridade: {{ $('Encaminhar').first().json.prioridade_texto }}\nCategoria: {{ $('Encaminhar').first().json.categoria }} | Tipo: {{ $('Encaminhar').first().json.tipo }} | Impacto: {{ $('Encaminhar').first().json.impacto }} | Urgência: {{ $('Encaminhar').first().json.urgencia }}\nPrimeira resposta até: {{ $('Encaminhar').first().json.prazo_primeira_resposta_texto }}\nSolução até: {{ $('Encaminhar').first().json.prazo_solucao_texto }}\n\nSolicitante: {{ $('Encaminhar').first().json.solicitante_nome }} ({{ $('Encaminhar').first().json.solicitante_setor }}), {{ $('Encaminhar').first().json.solicitante_email }}\nTítulo: {{ $('Encaminhar').first().json.titulo }}\n\nDescrição:\n{{ $('Encaminhar').first().json.descricao }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "01871c62-3faf-40e2-bbf6-65d49741679f",
+      "name": "Confirmar ao solicitante",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1980,
+        0
+      ],
+      "webhookId": "231bdd2d-5b95-487c-a432-c37a675a1448",
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $('Encaminhar').first().json.solicitante_email }}",
+        "subject": "=Chamado {{ $('Encaminhar').first().json.protocolo }} encaminhado à equipe {{ $('Encaminhar').first().json.fila }}",
+        "emailFormat": "text",
+        "text": "=Olá, {{ $('Encaminhar').first().json.solicitante_nome }}.\n\nSeu chamado foi registrado e encaminhado à equipe {{ $('Encaminhar').first().json.fila }}.\n\nProtocolo: {{ $('Encaminhar').first().json.protocolo }}\nTítulo: {{ $('Encaminhar').first().json.titulo }}\nCategoria: {{ $('Encaminhar').first().json.categoria_texto }}\nPrioridade: {{ $('Encaminhar').first().json.prioridade_texto }}\nPrazo de solução: {{ $('Encaminhar').first().json.prazo_solucao_texto }}\n\nO prazo conta só o horário útil. Guarde o protocolo para falar sobre este chamado.\n\nCentral de chamados",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Ler chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler chamado": {
+      "main": [
+        [
+          {
+            "node": "Montar revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar revisão": {
+      "main": [
+        [
+          {
+            "node": "Pedir revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir revisão": {
+      "main": [
+        [
+          {
+            "node": "Conferir revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conferir revisão": {
+      "main": [
+        [
+          {
+            "node": "Registrar revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar revisão": {
+      "main": [
+        [
+          {
+            "node": "Encaminhar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encaminhar": {
+      "main": [
+        [
+          {
+            "node": "Avisar a fila?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar a fila?": {
+      "main": [
+        [
+          {
+            "node": "Avisar a fila",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Confirmar ao solicitante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar a fila": {
+      "main": [
+        [
+          {
+            "node": "Confirmar ao solicitante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "8caf03d1-d873-4512-b578-def496691bb6",
+  "activeVersionId": "8caf03d1-d873-4512-b578-def496691bb6",
+  "versionCounter": 3,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

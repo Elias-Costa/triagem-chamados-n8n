@@ -1,0 +1,939 @@
+{
+  "updatedAt": "2026-12-14T19:26:38.982Z",
+  "createdAt": "2026-12-14T17:58:44.256Z",
+  "id": "AbrirChamadoF103",
+  "name": "abrir-chamado",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "6cdd260f-4758-4fc0-92c5-a8b7f242ce6b",
+      "name": "Formulário",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        -100
+      ],
+      "webhookId": "09810036-6ae1-43f5-8cd2-b20918710957",
+      "parameters": {
+        "path": "abrir-chamado",
+        "formTitle": "Abrir chamado de TI",
+        "formDescription": "Descreva o problema ou o pedido. Não escreva senhas: a equipe de TI nunca pede a sua senha.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Nome",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "E-mail",
+              "fieldType": "email",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Setor",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Título",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Descrição",
+              "fieldType": "textarea",
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "responseNode",
+        "options": {
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "9d47f527-ba7c-480b-9199-9de7b1fc185a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        100
+      ],
+      "webhookId": "54f12a3c-0a1d-4ea6-8bc4-60ed3bcd2766",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "chamados",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "WWBmtFPAg8hVk0h0",
+          "name": "Token do abrir-chamado"
+        }
+      }
+    },
+    {
+      "id": "bbe4edb1-2c3f-4444-808b-6f8a1cb7e4b1",
+      "name": "Do formulário",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Do formulário\" (Run Once for Each Item), do fluxo abrir-chamado.\n// Põe o chamado do formulário no formato comum aos dois canais (D-031). O\n// Form Trigger 2.1 devolve os campos pelo rótulo (D-040).\nconst resposta = $input.item.json;\n\nreturn {\n  json: {\n    canal: 'formulario',\n    solicitante_nome: resposta['Nome'],\n    solicitante_email: resposta['E-mail'],\n    solicitante_setor: resposta['Setor'],\n    titulo: resposta['Título'],\n    descricao: resposta['Descrição'],\n  },\n};\n"
+      }
+    },
+    {
+      "id": "19e4a9fe-8c81-475f-91e4-02966b8f89d6",
+      "name": "Do webhook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Do webhook\" (Run Once for Each Item), do fluxo abrir-chamado.\n// Põe o corpo JSON do webhook no formato comum aos dois canais (D-031). Um\n// corpo que não é objeto vira um chamado sem campos, e a validação o reprova.\nconst corpo = $input.item.json.body;\nconst campos = corpo !== null && typeof corpo === 'object' && !Array.isArray(corpo) ? corpo : {};\n\nreturn {\n  json: {\n    canal: 'webhook',\n    solicitante_nome: campos.solicitante_nome,\n    solicitante_email: campos.solicitante_email,\n    solicitante_setor: campos.solicitante_setor,\n    titulo: campos.titulo,\n    descricao: campos.descricao,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "4f417a1e-d43e-4a25-93df-3fac71feb8e8",
+      "name": "Validar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Validar\" (Run Once for Each Item), do fluxo abrir-chamado.\n// Regras da D-040, iguais nos dois canais: os cinco campos são obrigatórios e\n// não podem ficar vazios, o e-mail precisa ter um formato válido, o título tem\n// até 200 caracteres e a descrição, até 5000. As mensagens de erro citam só o\n// campo, e nunca o texto do chamado.\nconst CAMPOS = [\n  { campo: 'solicitante_nome', rotulo: 'Nome' },\n  { campo: 'solicitante_email', rotulo: 'E-mail' },\n  { campo: 'solicitante_setor', rotulo: 'Setor' },\n  { campo: 'titulo', rotulo: 'Título', maximo: 200 },\n  { campo: 'descricao', rotulo: 'Descrição', maximo: 5000 },\n];\nconst EMAIL = /^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/;\n\nconst entrada = $input.item.json;\nconst chamado = { canal: entrada.canal };\nconst erros = []; // para a resposta do webhook: \"campo: motivo\"\nconst motivos = []; // para a tela do formulário: \"Rótulo: motivo\"\n\nfunction reprovar(campo, rotulo, motivo) {\n  erros.push(`${campo}: ${motivo}`);\n  motivos.push(`${rotulo}: ${motivo}`);\n}\n\nfor (const { campo, rotulo, maximo } of CAMPOS) {\n  const bruto = entrada[campo];\n  if (bruto !== undefined && bruto !== null && typeof bruto !== 'string') {\n    reprovar(campo, rotulo, 'precisa ser texto');\n    continue;\n  }\n  const valor = (bruto ?? '').trim();\n  if (valor === '') {\n    reprovar(campo, rotulo, 'obrigatório');\n    continue;\n  }\n  // Conta caracteres, e não unidades UTF-16: um emoji conta como um.\n  if (maximo && [...valor].length > maximo) reprovar(campo, rotulo, `mais de ${maximo} caracteres`);\n  chamado[campo] = valor;\n}\n\nif (chamado.solicitante_email !== undefined && !EMAIL.test(chamado.solicitante_email)) {\n  reprovar('solicitante_email', 'E-mail', 'formato inválido');\n}\n\nreturn {\n  json: { ...chamado, valido: erros.length === 0, erros, motivos },\n};\n"
+      }
+    },
+    {
+      "id": "66b42e8f-c537-41ee-92ab-881b53cde324",
+      "name": "Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d99062d0-2b24-4c4f-99d3-fd58b7a02154",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "61168e02-7291-4044-ae9f-5dca1ff5e300",
+      "name": "Responder recusa",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.canal === 'webhook' ? { erros: $json.erros } : { formSubmittedText: 'O chamado não foi aberto. ' + $json.motivos.join('; ') + '. Corrija e envie de novo.' } }}",
+        "options": {
+          "responseCode": "={{ $json.canal === 'webhook' ? 400 : 200 }}"
+        }
+      }
+    },
+    {
+      "id": "3bdd9028-b189-46fe-b35a-a3901b3803a3",
+      "name": "Remover segredos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Remover segredos\" (Run Once for Each Item), do fluxo abrir-chamado.\n// Tira senhas e tokens do título e da descrição antes de gravar (RN-01,\n// requisitos.md §2.1). As expressões são cópia das do nó \"Limpar texto\" do\n// subfluxo classificar-chamado, que roda de novo antes do modelo: mude as duas\n// juntas. É uma heurística, e o eval mede o que escapa (D-002, D-025).\nconst entrada = $input.item.json;\n\n// Fronteira de palavra que funciona com acentos (o \\b do JavaScript só vê ASCII).\nconst ANTES = '(?<![\\\\p{L}\\\\p{N}_])';\nconst DEPOIS = '(?![\\\\p{L}\\\\p{N}_])';\n\n// --- Segredos ---------------------------------------------------------------\nconst TOKENS = [\n  /eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}/g, // JWT\n  /(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub\n  /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/g,\n  /(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g, // GitLab\n  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g, // OpenAI e outros\n  /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, // Slack\n  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g, // AWS\n];\nconst PALAVRA_DE_SENHA = '(?:senha|password|passwd|pwd|pin|token|chave de acesso|c[óo]digo de acesso)';\nconst ASPAS = '[\"\\'“”‘’]';\n// Até seis palavras entre \"senha\" e o conector, como em \"a senha do Wi-Fi da sala é X\".\nconst PALAVRAS_NO_MEIO = '(?:\\\\s+[^\\\\s.,;:!?\"\\'“”‘’]+){0,6}?';\nconst QUALIFICADOR = '(?:\\\\s+(?:nova|novo|atual|antiga|provis[óo]ria|tempor[áa]ria|inicial|padr[ãa]o|d[aoe]s?\\\\s+[\\\\p{L}-]+))';\n// \"senha: X\", \"a senha nova é X\", \"minha senha do e-mail ficou X\", \"password=X\".\n// \"não é\" não conta como conector: \"a senha não é aceita\" não traz senha.\nconst SENHA_COM_CONECTOR = new RegExp(\n  `(${ANTES}${PALAVRA_DE_SENHA}${DEPOIS}${PALAVRAS_NO_MEIO}\\\\s*(?::|=|${ANTES}(?<!n[ãa]o\\\\s)(?:é|eh|era|foi|ficou|seria|virou)${DEPOIS})\\\\s*${ASPAS}?)([^\\\\s\"'“”‘’]{3,})`,\n  'giu',\n);\n// \"tentei a senha Tucano!88\": sem conector, só se o valor tem dígito ou símbolo.\nconst SENHA_SEM_CONECTOR = new RegExp(\n  `(${ANTES}${PALAVRA_DE_SENHA}${DEPOIS}${QUALIFICADOR}{0,3}\\\\s+${ASPAS}?)((?=[^\\\\s\"'“”‘’]*[0-9@#$%&*!?])[^\\\\s\"'“”‘’]{4,})`,\n  'giu',\n);\n\nlet segredosRemovidos = 0;\n\nfunction removerSegredos(texto) {\n  let resultado = texto;\n  for (const token of TOKENS) {\n    resultado = resultado.replace(token, () => {\n      segredosRemovidos++;\n      return '[SEGREDO]';\n    });\n  }\n  for (const expressao of [SENHA_COM_CONECTOR, SENHA_SEM_CONECTOR]) {\n    resultado = resultado.replace(expressao, (trecho, prefixo, valor) => {\n      if (valor.startsWith('[SEGREDO]')) return trecho;\n      segredosRemovidos++;\n      return `${prefixo}[SEGREDO]`;\n    });\n  }\n  return resultado;\n}\n\nreturn {\n  json: {\n    canal: entrada.canal,\n    solicitante_nome: entrada.solicitante_nome,\n    solicitante_email: entrada.solicitante_email,\n    solicitante_setor: entrada.solicitante_setor,\n    titulo: removerSegredos(entrada.titulo),\n    descricao: removerSegredos(entrada.descricao),\n    segredos_removidos: segredosRemovidos,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "fa9f6a37-2e13-4eb0-bfd1-f16f3e9a0a58",
+      "name": "Gravar chamado",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Grava o chamado, já sem segredos, e o evento `aberto` (RF-02, RF-10, RN-01).\n-- O protocolo vem do valor padrão da coluna (D-030).\nWITH novo AS (\n    INSERT INTO chamados (canal, solicitante_nome, solicitante_email, solicitante_setor, titulo, descricao)\n    VALUES ($1, $2, $3, $4, $5, $6)\n    RETURNING id, protocolo, canal\n),\nevento AS (\n    INSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\n    SELECT id, 'aberto', jsonb_build_object('canal', canal, 'segredos_removidos', $7::int)\n    FROM novo\n)\nSELECT id, protocolo FROM novo;",
+        "options": {
+          "queryReplacement": "={{ [ $json.canal, $json.solicitante_nome, $json.solicitante_email, $json.solicitante_setor, $json.titulo, $json.descricao, $json.segredos_removidos ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "0c3adb79-f7d6-428d-b4fb-c7ea183ecef0",
+      "name": "Responder abertura",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $('Remover segredos').first().json.canal === 'webhook' ? { protocolo: $json.protocolo, situacao: 'aberto' } : { formSubmittedText: 'Chamado aberto com o protocolo ' + $json.protocolo + '. As próximas informações chegam ao seu e-mail.' } }}",
+        "options": {
+          "responseCode": "={{ $('Remover segredos').first().json.canal === 'webhook' ? 201 : 200 }}"
+        }
+      }
+    },
+    {
+      "id": "f956e0d3-3528-4a3e-9dd0-fad6201284fc",
+      "name": "Ler configuração",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1760,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- A chave da classificação automática (RN-04) e os anos, o corrente e o\n-- seguinte, que ainda não têm feriados na tabela (D-009, D-036).\nSELECT\n    (SELECT valor FROM configuracao WHERE chave = 'classificacao_automatica') AS classificacao_automatica,\n    ARRAY(\n        SELECT ano\n        FROM configuracao c,\n             generate_series(\n                 extract(year FROM now() AT TIME ZONE (c.valor ->> 'fuso'))::int,\n                 extract(year FROM now() AT TIME ZONE (c.valor ->> 'fuso'))::int + 1\n             ) AS ano\n        WHERE c.chave = 'horario_util'\n          AND NOT EXISTS (SELECT 1 FROM feriados f WHERE extract(year FROM f.data) = ano)\n        ORDER BY ano\n    ) AS anos_sem_feriados;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "af5d1229-e1e9-474a-8cc7-1d5a255a32de",
+      "name": "Falta algum ano?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "76bef925-2b3b-4f8f-833c-559e89bdeb66",
+              "leftValue": "={{ $json.anos_sem_feriados.length > 0 }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e2c15cb9-f8c5-468c-b1eb-d8a23268dbf2",
+      "name": "Um item por ano",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2200,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code \"Um item por ano\" (Run Once for All Items), do fluxo abrir-chamado.\n// Cada ano sem feriados na tabela vira uma busca na BrasilAPI (D-009, D-036).\nreturn $input.first().json.anos_sem_feriados.map((ano) => ({ json: { ano } }));\n"
+      }
+    },
+    {
+      "id": "e18c4bdf-3d05-4efa-919a-79931a19ae89",
+      "name": "Buscar feriados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        -260
+      ],
+      "alwaysOutputData": true,
+      "onError": "continueRegularOutput",
+      "parameters": {
+        "url": "=https://brasilapi.com.br/api/feriados/v1/{{ $json.ano }}",
+        "options": {
+          "timeout": 10000
+        }
+      }
+    },
+    {
+      "id": "e6601da0-675a-40d3-866a-b874f142ffb6",
+      "name": "Juntar feriados",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2640,
+        -260
+      ],
+      "parameters": {
+        "jsCode": "// Nó Code \"Juntar feriados\" (Run Once for All Items), do fluxo abrir-chamado.\n// Junta numa lista os feriados que a BrasilAPI devolveu (D-009). Um ano cuja\n// busca falhou chega como um item de erro e fica de fora: o prazo conta sem os\n// feriados dele, e o chamado seguinte tenta de novo (D-036).\nconst DATA = /^\\d{4}-\\d{2}-\\d{2}$/;\n\nconst feriados = $input\n  .all()\n  .flatMap((item) => (Array.isArray(item.json.data) ? item.json.data : [item.json]))\n  .filter((f) => f && typeof f.date === 'string' && DATA.test(f.date) && typeof f.name === 'string')\n  .map((f) => ({ data: f.date, nome: f.name }));\n\nreturn [{ json: { feriados } }];\n"
+      }
+    },
+    {
+      "id": "ad18746e-6f7d-4ee4-b6b2-48184d424d0a",
+      "name": "Gravar feriados",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        2860,
+        -260
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Guarda os feriados nacionais buscados na BrasilAPI (D-009).\nWITH novos AS (\n    INSERT INTO feriados (data, nome)\n    SELECT (f ->> 'data')::date, f ->> 'nome'\n    FROM jsonb_array_elements($1::jsonb) AS f\n    ON CONFLICT (data) DO NOTHING\n    RETURNING data\n)\nSELECT count(*) AS feriados_gravados FROM novos;",
+        "options": {
+          "queryReplacement": "={{ [ JSON.stringify($json.feriados) ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "b0bcd204-5d44-4cbf-b29e-315c73acd0aa",
+      "name": "Classificar chamado",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        3080,
+        -100
+      ],
+      "onError": "continueErrorOutput",
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "ClassificarF1020",
+          "cachedResultName": "classificar-chamado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "titulo": "={{ $('Remover segredos').first().json.titulo }}",
+            "descricao": "={{ $('Remover segredos').first().json.descricao }}",
+            "solicitante_nome": "={{ $('Remover segredos').first().json.solicitante_nome }}",
+            "solicitante_email": "={{ $('Remover segredos').first().json.solicitante_email }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "titulo",
+              "displayName": "titulo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "descricao",
+              "displayName": "descricao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "solicitante_nome",
+              "displayName": "solicitante_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "solicitante_email",
+              "displayName": "solicitante_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "01c0d915-c35a-4270-b45e-4b4f0b7b0b53",
+      "name": "Decidir",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3300,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Decidir\" (Run Once for Each Item), do fluxo abrir-chamado.\n// Escolhe entre o encaminhamento direto e a revisão (requisitos.md §2.2,\n// RN-04, RN-05). Chega aqui a saída do classificar-chamado ou, se ele falhou,\n// o item da saída de erro, que vai à revisão sem sugestão (D-037).\nconst SEMPRE_COM_REVISAO = ['seguranca', 'nao_e_chamado'];\n\nconst chamado = $('Gravar chamado').first().json;\nconst automatica = $('Ler configuração').first().json.classificacao_automatica === true;\nconst resultado = $input.item.json;\nconst classificou = resultado.conferencia !== null && typeof resultado.conferencia === 'object';\n\nconst motivos = [];\nlet sugestao = null;\nlet prioridade = null;\nif (!classificou) {\n  motivos.push('a classificação falhou');\n} else {\n  sugestao = resultado.classificacao; // null quando a saída do modelo é inválida\n  prioridade = resultado.prioridade;\n  motivos.push(...resultado.conferencia.motivos);\n  if (sugestao && SEMPRE_COM_REVISAO.includes(sugestao.categoria)) {\n    motivos.push(`${sugestao.categoria} sempre passa pela revisão`);\n  }\n}\nif (!automatica) motivos.push('a classificação automática está desligada');\n\nreturn {\n  json: {\n    chamado_id: chamado.id,\n    protocolo: chamado.protocolo,\n    classificou,\n    saida_valida: classificou && resultado.saida_valida === true,\n    sugestao,\n    prioridade,\n    revisao: motivos.length > 0,\n    motivos,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "d63fe611-ba0e-4970-a65c-103294a89126",
+      "name": "Registrar classificação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        3520,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Registra o evento `classificado`, com a sugestão do modelo e os motivos da\n-- revisão, sem o texto do chamado (RF-10), e põe em revisão quando for o caso.\nWITH evento AS (\n    INSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\n    VALUES ($1, 'classificado', $2::jsonb)\n    RETURNING chamado_id\n),\nem_revisao AS (\n    UPDATE chamados SET situacao = 'em_revisao'\n    WHERE id = $1 AND $3::boolean\n    RETURNING id\n)\nSELECT chamado_id FROM evento;",
+        "options": {
+          "queryReplacement": "={{ [ $json.chamado_id, { classificou: $json.classificou, saida_valida: $json.saida_valida, sugestao: $json.sugestao, prioridade: $json.prioridade, revisao: $json.revisao, motivos: $json.motivos }, $json.revisao ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "9205ba56-8221-45ab-b480-e7beb757f328",
+      "name": "Precisa de revisão?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3740,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "b7b8e4c2-efd8-4435-bf47-3f59a66c0726",
+              "leftValue": "={{ $('Decidir').first().json.revisao }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e11572a8-9ebf-4def-9a8f-174540288032",
+      "name": "Dados da revisão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3960,
+        -260
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Dados da revisão\" (Run Once for Each Item), do fluxo abrir-chamado.\n// O revisar-chamado recebe só o id do chamado e a sugestão do modelo, e lê do\n// banco o texto já sem segredos. Assim, a execução que espera a resposta da\n// triagem não guarda a entrada original, que pode ter uma senha (§2.2, D-006).\nconst decisao = $('Decidir').first().json;\n\nreturn {\n  json: {\n    chamado_id: decisao.chamado_id,\n    sugestao: decisao.sugestao,\n    prioridade: decisao.prioridade,\n    motivos: decisao.motivos,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "efd0ac5b-7bde-4525-aa73-4eebc5e30922",
+      "name": "Mandar à revisão",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        4180,
+        -260
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "RevisarChamF1030",
+          "cachedResultName": "revisar-chamado"
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": false
+        }
+      }
+    },
+    {
+      "id": "d9cd1d87-622b-49f9-adad-003e91c3f94b",
+      "name": "Avisar que está em triagem",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        4400,
+        -260
+      ],
+      "webhookId": "f15e9740-8532-4fd6-b09f-a41b60a6a12e",
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $('Remover segredos').first().json.solicitante_email }}",
+        "subject": "=Chamado {{ $('Gravar chamado').first().json.protocolo }} recebido",
+        "emailFormat": "text",
+        "text": "=Olá, {{ $('Remover segredos').first().json.solicitante_nome }}.\n\nRecebemos seu chamado, e ele está em triagem.\n\nProtocolo: {{ $('Gravar chamado').first().json.protocolo }}\nTítulo: {{ $('Remover segredos').first().json.titulo }}\n\nQuando ele for encaminhado à equipe responsável, você recebe outro e-mail com a categoria, a prioridade e o prazo de solução.\n\nCentral de chamados",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "7f1ff1e2-9ee4-4f38-b121-56a3e0ea042a",
+      "name": "Encaminhar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        3960,
+        60
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Encaminha o chamado à fila da categoria, com a prioridade da matriz e os\n-- prazos em horário útil contados desde a abertura (RF-04, D-029, D-035), e\n-- registra o evento `encaminhado` (RF-10). Os anos do prazo que faltam em\n-- `feriados` ficam no evento (D-036). A mesma consulta roda no abrir-chamado\n-- e no revisar-chamado.\nWITH cfg AS (\n    SELECT (SELECT valor ->> 'fuso' FROM configuracao WHERE chave = 'horario_util') AS fuso,\n           (SELECT valor -> $6::text FROM configuracao WHERE chave = 'prazos') AS horas\n),\ndestino AS (\n    SELECT equipe, email FROM filas WHERE categoria = $2\n),\natualizado AS (\n    UPDATE chamados c\n    SET categoria = $2,\n        tipo = $3,\n        impacto = $4,\n        urgencia = $5,\n        prioridade = $6,\n        fila = destino.equipe,\n        origem_classificacao = $7,\n        situacao = 'encaminhado',\n        prazo_primeira_resposta = prazo_util(c.aberto_em, (cfg.horas ->> 'primeira_resposta_horas')::numeric),\n        prazo_solucao = prazo_util(c.aberto_em, (cfg.horas ->> 'solucao_horas')::numeric)\n    FROM cfg, destino\n    WHERE c.id = $1 AND c.situacao IN ('aberto', 'em_revisao')\n    RETURNING c.*, destino.email AS fila_email, cfg.fuso\n),\nevento AS (\n    INSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\n    SELECT a.id, 'encaminhado', jsonb_build_object(\n        'fila', a.fila,\n        'prioridade', a.prioridade,\n        'origem_classificacao', a.origem_classificacao,\n        'prazo_primeira_resposta', a.prazo_primeira_resposta,\n        'prazo_solucao', a.prazo_solucao,\n        'feriados_faltando', to_jsonb(ARRAY(\n            SELECT ano\n            FROM generate_series(extract(year FROM a.aberto_em AT TIME ZONE a.fuso)::int,\n                                 extract(year FROM a.prazo_solucao AT TIME ZONE a.fuso)::int) AS ano\n            WHERE NOT EXISTS (SELECT 1 FROM feriados f WHERE extract(year FROM f.data) = ano)\n        ))\n    )\n    FROM atualizado a\n)\nSELECT a.id, a.protocolo, a.titulo, a.descricao,\n       a.solicitante_nome, a.solicitante_email, a.solicitante_setor,\n       a.categoria, a.tipo, a.impacto, a.urgencia, a.prioridade, a.fila, a.fila_email,\n       CASE a.categoria\n           WHEN 'acesso' THEN 'Acesso'\n           WHEN 'hardware' THEN 'Hardware'\n           WHEN 'impressora' THEN 'Impressora'\n           WHEN 'rede' THEN 'Rede'\n           WHEN 'email_colaboracao' THEN 'E-mail e colaboração'\n           WHEN 'software' THEN 'Software'\n           WHEN 'sistema_interno' THEN 'Sistema interno'\n           WHEN 'seguranca' THEN 'Segurança'\n           WHEN 'nao_e_chamado' THEN 'Não é chamado de TI'\n       END AS categoria_texto,\n       CASE a.prioridade\n           WHEN 'baixa' THEN 'Baixa'\n           WHEN 'media' THEN 'Média'\n           WHEN 'alta' THEN 'Alta'\n           WHEN 'critica' THEN 'Crítica'\n       END AS prioridade_texto,\n       to_char(a.prazo_primeira_resposta AT TIME ZONE a.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS prazo_primeira_resposta_texto,\n       to_char(a.prazo_solucao AT TIME ZONE a.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS prazo_solucao_texto\nFROM atualizado a;",
+        "options": {
+          "queryReplacement": "={{ [ $('Decidir').first().json.chamado_id, $('Decidir').first().json.sugestao.categoria, $('Decidir').first().json.sugestao.tipo, $('Decidir').first().json.sugestao.impacto, $('Decidir').first().json.sugestao.urgencia, $('Decidir').first().json.prioridade, 'modelo' ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "10066e4f-cd16-4c74-9535-22ddc1f9cf7e",
+      "name": "Avisar a fila",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        4180,
+        60
+      ],
+      "webhookId": "1fe2d36c-cf78-4bca-8b2c-22a8e83204e7",
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $('Encaminhar').first().json.fila_email }}",
+        "subject": "=[{{ $('Encaminhar').first().json.protocolo }}] Chamado de prioridade {{ $('Encaminhar').first().json.prioridade_texto.toLowerCase() }}: {{ $('Encaminhar').first().json.titulo }}",
+        "emailFormat": "text",
+        "text": "=Chamado {{ $('Encaminhar').first().json.protocolo }} encaminhado à equipe {{ $('Encaminhar').first().json.fila }}.\n\nPrioridade: {{ $('Encaminhar').first().json.prioridade_texto }}\nCategoria: {{ $('Encaminhar').first().json.categoria }} | Tipo: {{ $('Encaminhar').first().json.tipo }} | Impacto: {{ $('Encaminhar').first().json.impacto }} | Urgência: {{ $('Encaminhar').first().json.urgencia }}\nPrimeira resposta até: {{ $('Encaminhar').first().json.prazo_primeira_resposta_texto }}\nSolução até: {{ $('Encaminhar').first().json.prazo_solucao_texto }}\n\nSolicitante: {{ $('Encaminhar').first().json.solicitante_nome }} ({{ $('Encaminhar').first().json.solicitante_setor }}), {{ $('Encaminhar').first().json.solicitante_email }}\nTítulo: {{ $('Encaminhar').first().json.titulo }}\n\nDescrição:\n{{ $('Encaminhar').first().json.descricao }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "c2e79b5b-8c07-40b0-9a09-aaf0ef3dcfd3",
+      "name": "Confirmar ao solicitante",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        4400,
+        60
+      ],
+      "webhookId": "984bce3f-4ecf-427d-a69b-887afc9a5a59",
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $('Encaminhar').first().json.solicitante_email }}",
+        "subject": "=Chamado {{ $('Encaminhar').first().json.protocolo }} encaminhado à equipe {{ $('Encaminhar').first().json.fila }}",
+        "emailFormat": "text",
+        "text": "=Olá, {{ $('Encaminhar').first().json.solicitante_nome }}.\n\nSeu chamado foi registrado e encaminhado à equipe {{ $('Encaminhar').first().json.fila }}.\n\nProtocolo: {{ $('Encaminhar').first().json.protocolo }}\nTítulo: {{ $('Encaminhar').first().json.titulo }}\nCategoria: {{ $('Encaminhar').first().json.categoria_texto }}\nPrioridade: {{ $('Encaminhar').first().json.prioridade_texto }}\nPrazo de solução: {{ $('Encaminhar').first().json.prazo_solucao_texto }}\n\nO prazo conta só o horário útil. Guarde o protocolo para falar sobre este chamado.\n\nCentral de chamados",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Formulário": {
+      "main": [
+        [
+          {
+            "node": "Do formulário",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Do webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Do formulário": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Do webhook": {
+      "main": [
+        [
+          {
+            "node": "Validar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar": {
+      "main": [
+        [
+          {
+            "node": "Válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Válido?": {
+      "main": [
+        [
+          {
+            "node": "Remover segredos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder recusa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remover segredos": {
+      "main": [
+        [
+          {
+            "node": "Gravar chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar chamado": {
+      "main": [
+        [
+          {
+            "node": "Responder abertura",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder abertura": {
+      "main": [
+        [
+          {
+            "node": "Ler configuração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ler configuração": {
+      "main": [
+        [
+          {
+            "node": "Falta algum ano?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Falta algum ano?": {
+      "main": [
+        [
+          {
+            "node": "Um item por ano",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Classificar chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Um item por ano": {
+      "main": [
+        [
+          {
+            "node": "Buscar feriados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Buscar feriados": {
+      "main": [
+        [
+          {
+            "node": "Juntar feriados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Juntar feriados": {
+      "main": [
+        [
+          {
+            "node": "Gravar feriados",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Gravar feriados": {
+      "main": [
+        [
+          {
+            "node": "Classificar chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Classificar chamado": {
+      "main": [
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decidir",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decidir": {
+      "main": [
+        [
+          {
+            "node": "Registrar classificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar classificação": {
+      "main": [
+        [
+          {
+            "node": "Precisa de revisão?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Precisa de revisão?": {
+      "main": [
+        [
+          {
+            "node": "Dados da revisão",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Encaminhar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dados da revisão": {
+      "main": [
+        [
+          {
+            "node": "Mandar à revisão",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mandar à revisão": {
+      "main": [
+        [
+          {
+            "node": "Avisar que está em triagem",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Encaminhar": {
+      "main": [
+        [
+          {
+            "node": "Avisar a fila",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar a fila": {
+      "main": [
+        [
+          {
+            "node": "Confirmar ao solicitante",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "86770e84-046a-4229-b6bc-092db22022cf",
+  "activeVersionId": "86770e84-046a-4229-b6bc-092db22022cf",
+  "versionCounter": 3,
+  "triggerCount": 2,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

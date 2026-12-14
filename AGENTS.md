@@ -27,7 +27,7 @@ Na primeira vez, crie o `.env` com um segredo aleatório em cada valor (D-016). 
 [ -e .env ] || while IFS= read -r linha; do case "$linha" in [A-Z]*=) echo "$linha$(openssl rand -hex 32)" ;; *) echo "$linha" ;; esac; done < .env.example > .env
 ```
 
-Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `echo "AVALIAR_TOKEN=$(openssl rand -hex 32)" >> .env` e ponha o mesmo valor na credencial Header Auth do fluxo `avaliar`.
+Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `echo "AVALIAR_TOKEN=$(openssl rand -hex 32)" >> .env` e ponha o mesmo valor na credencial Header Auth do fluxo `avaliar`. Um `.env` criado antes da F1-03 também não tem o `ABRIR_CHAMADO_TOKEN`: acrescente-o do mesmo jeito, e o mesmo valor vai na credencial Header Auth do fluxo `abrir-chamado` (D-031).
 
 | Para | Comando |
 |---|---|
@@ -45,7 +45,7 @@ Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `ec
 | Rodar o eval contra o n8n local e gravar em `avaliacao/resultados/` | `npm run eval -- --modelo ministral-3:3b` |
 | Testar o eval com poucos chamados, sem gravar | `npm run eval -- --modelo ministral-3:3b --limite 5` |
 
-Endereços, só em `127.0.0.1`: n8n em `http://localhost:5678`, Mailpit em `http://localhost:8025` e PostgreSQL em `localhost:5433` (D-011), com o usuário `atendimento` e a senha `ATENDIMENTO_DB_SENHA` do `.env`. Dentro da rede do Compose, as credenciais do n8n usam `postgres:5432`, no banco `atendimento`, e `mailpit:1025`, um SMTP sem autenticação. O Ollama roda no host, e o n8n o alcança em `http://host.docker.internal:11434`, com o modelo `ministral-3:3b` (D-018).
+Endereços, só em `127.0.0.1`: n8n em `http://localhost:5678`, com o formulário de abertura em `/form/abrir-chamado` e o webhook em `POST /webhook/chamados` (D-031), Mailpit em `http://localhost:8025` e PostgreSQL em `localhost:5433` (D-011), com o usuário `atendimento` e a senha `ATENDIMENTO_DB_SENHA` do `.env`. Dentro da rede do Compose, as credenciais do n8n usam `postgres:5432`, no banco `atendimento`, e `mailpit:1025`, um SMTP sem autenticação. O Ollama roda no host, e o n8n o alcança em `http://host.docker.internal:11434`, com o modelo `ministral-3:3b` (D-018).
 
 Os scripts de `sql/` só rodam com o volume do PostgreSQL vazio. `docker compose down -v` apaga o banco e as credenciais do n8n, então nunca o use sem confirmação.
 
