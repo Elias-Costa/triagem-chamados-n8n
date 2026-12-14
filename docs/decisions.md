@@ -64,6 +64,8 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-024](#d-024--saídas-inválidas-nas-métricas-do-eval) | 2026-12-13 | Saídas inválidas nas métricas do eval | aceita | — |
 | [D-025](#d-025--dados-pessoais-medidos-no-eval) | 2026-12-13 | Dados pessoais medidos no eval | aceita | — |
 | [D-026](#d-026--prompt-sem-ajuste-pelo-conjunto-do-eval) | 2026-12-13 | Prompt sem ajuste pelo conjunto do eval | aceita | — |
+| [D-027](#d-027--exportação-dos-fluxos-pelo-agente) | 2026-12-14 | Exportação dos fluxos pelo agente | aceita | — |
+| [D-028](#d-028--montagem-dos-fluxos-da-f1-02-pelo-agente) | 2026-12-14 | Montagem dos fluxos da F1-02 pelo agente | aceita | — |
 
 ---
 
@@ -439,5 +441,38 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Consequências**: + a primeira rodada é uma medida limpa, e os ajustes seguintes mostram um antes e depois / − a primeira rodada já sai com saídas inválidas que um ajuste simples talvez evitasse.
 - **Y-statement**: No contexto de uma prévia que revelou uma falha de formato do modelo, diante do risco de ajustar o prompt ao próprio conjunto do eval, decidimos manter o prompt na primeira rodada oficial para medi-lo sem contaminação, aceitando saídas inválidas que um ajuste simples talvez evitasse.
 - **Documentos afetados**: `workflows/classificar-chamado.json` (prompt) · `avaliacao/resultados/`
+- **ADR**: —
+- **Substitui**: —
+
+### D-027 — Exportação dos fluxos pelo agente
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` deixava a exportação dos fluxos (`scripts/exportar-fluxos.sh`) com o humano, depois de montar cada fluxo no editor. Na F1-02, o humano perguntou se o agente podia exportar. O script só lê os fluxos pela CLI do n8n e grava em `workflows/`, sem edição à mão.
+- **Opções consideradas**: 1) O agente exporta em todas as tarefas — um passo a menos para o humano, e o agente revisa o JSON logo depois de gerá-lo, mas o diff ainda passa pelo humano no commit. 2) Só na F1-02 — exceção registrada no plano, e nas outras tarefas o humano exporta.
+- **Decisão**: Opção 1. O humano monta os fluxos no editor e avisa o agente. O agente roda `scripts/exportar-fluxos.sh` e confere o JSON: nenhuma credencial, nenhum `pinData`, nenhum `shared` e só os fluxos esperados. No relatório, ele lista os arquivos de `workflows/` criados, alterados e removidos. A edição à mão desses arquivos continua dependendo de pergunta, e o commit continua com o humano.
+- **Consequências**: + um passo manual a menos, e a revisão do JSON acontece logo depois da exportação / − o script apaga de `workflows/` o fluxo que sumiu do n8n, então um fluxo apagado por engano no editor só aparece no diff; por isso o relatório lista as remoções.
+- **Y-statement**: No contexto de fluxos montados no editor e versionados por um script de exportação, diante de um passo manual que o agente pode rodar sem editar o JSON, decidimos que o agente roda a exportação e revisa o resultado em todas as tarefas para tirar um passo do humano, aceitando que uma remoção acidental só apareça no diff e no relatório.
+- **Documentos afetados**: `AGENTS.md` (Divisão do trabalho nos fluxos e Definição de pronto) · skill local `tarefa`
+- **ADR**: —
+- **Substitui**: —
+
+### D-028 — Montagem dos fluxos da F1-02 pelo agente
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` diz que o humano monta os fluxos no editor do n8n e que o agente entrega as instruções. Na F1-02, o humano pediu que o agente montasse os fluxos `classificar-chamado` e `avaliar`. A CLI do n8n 3.5.7 importa fluxos e credenciais e publica fluxos.
+- **Opções consideradas**: 1) Só na F1-02 — uma exceção, e o `AGENTS.md` não muda. 2) Em todas as tarefas — o `AGENTS.md` muda, e o humano passa a revisar fluxos que não montou; fluxos com formulário e espera por resposta, como os da F1-03, são mais arriscados de escrever em JSON.
+- **Decisão**: Opção 1. O agente:
+  - escreve o JSON dos dois fluxos fora de `workflows/` e o importa com `n8n import:workflow`;
+  - cria a credencial `Ollama local`, que não tem segredo, com `n8n import:credentials`;
+  - publica os fluxos com `n8n publish:workflow`, testa pelo webhook e exporta (D-027).
+
+  A credencial `Token do avaliar` é criada pelo humano, com um comando que lê o `AVALIAR_TOKEN` do próprio `.env`, porque o agente não lê nem altera o `.env`. O humano também apaga no editor o fluxo de teste da F1-01 e confere os dois fluxos antes do commit.
+- **Consequências**: + o humano não precisa montar nó por nó, e os fluxos saem iguais ao roteiro / − o humano revisa fluxos que não montou; um parâmetro errado no JSON só aparece no teste ou no editor.
+- **Y-statement**: No contexto de dois fluxos da F1-02 que a CLI do n8n consegue importar e publicar, diante do pedido do humano para não montá-los à mão, decidimos que o agente os monta por importação só nesta tarefa para poupar o trabalho manual sem mudar a regra do projeto, aceitando que o humano revise fluxos que não montou.
+- **Documentos afetados**: plano da F1 (F1-02) · `.claude/montagem-f1-02.md` (fica como referência)
 - **ADR**: —
 - **Substitui**: —

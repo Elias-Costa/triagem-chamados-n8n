@@ -13,9 +13,9 @@ Triagem de chamados de TI com n8n. Os fluxos recebem o chamado por formulário o
 
 ## Divisão do trabalho nos fluxos
 
-- O humano monta os fluxos no editor do n8n. Você entrega as instruções de montagem nó por nó, o código dos nós Code e o SQL, e revisa o JSON exportado.
+- O humano monta os fluxos no editor do n8n. Você entrega as instruções de montagem nó por nó, o código dos nós Code e o SQL.
+- Quando o humano avisa que os fluxos estão montados, você roda `scripts/exportar-fluxos.sh` e revisa o JSON exportado: nenhuma credencial, nenhum `pinData`, nenhum `shared` e só os fluxos esperados. No relatório, liste os arquivos de `workflows/` criados, alterados e removidos ([D-027](docs/decisions.md#d-027--exportação-dos-fluxos-pelo-agente)).
 - Não edite à mão os arquivos de `workflows/`: eles saem do n8n pelo script de exportação. Se um ajuste no JSON for inevitável, pergunte antes.
-- Depois de mudar um fluxo, o humano roda a exportação antes do commit.
 
 ## Comandos
 
@@ -110,7 +110,7 @@ Os arquivos de regra por área ficam em `.claude/rules/`, que é local e não ve
 
 1. Entrega cumprida conforme os requisitos citados em **Cobre**.
 2. Verificações da tarefa executadas, com a saída no relatório.
-3. Fluxos alterados exportados para `workflows/` pelo humano e revisados.
+3. Fluxos alterados montados pelo humano, exportados para `workflows/` pelo agente e revisados (D-027).
 4. Decisões registradas em `docs/decisions.md`; `docs/requisitos.md` atualizado se uma decisão o alterou.
 5. Nenhum arquivo fora do escopo da tarefa alterado.
 
