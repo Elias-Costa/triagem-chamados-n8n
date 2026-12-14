@@ -1,0 +1,456 @@
+{
+  "updatedAt": "2026-12-14T22:09:39.565Z",
+  "createdAt": "2026-12-14T22:09:39.565Z",
+  "id": "AtualizarChF1040",
+  "name": "atualizar-chamado",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "f40126a2-cb4c-4914-a29f-e51b51001b9a",
+      "name": "Formulário",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "authentication": "basicAuth",
+        "path": "atualizar-chamado",
+        "formTitle": "Atualizar chamado",
+        "formDescription": "Uso interno da equipe de TI. Assumir grava a primeira resposta e avisa o solicitante. Resolver pede a descrição da solução, que vai ao solicitante por e-mail. Encerrar só vale para um chamado resolvido. Não escreva senhas na solução.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Protocolo",
+              "placeholder": "2026-000042",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Ação",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Assumir"
+                  },
+                  {
+                    "option": "Resolver"
+                  },
+                  {
+                    "option": "Encerrar"
+                  }
+                ]
+              },
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Responsável",
+              "placeholder": "Seu nome",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Solução",
+              "fieldType": "textarea",
+              "placeholder": "Obrigatória para resolver: o que foi feito, em palavras que o solicitante entenda"
+            }
+          ]
+        },
+        "responseMode": "responseNode",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "712ab35b-0e9c-4551-a0ab-5e06a3b98240",
+      "credentials": {
+        "httpBasicAuth": {
+          "id": "WBf4Ennnh6bHGtgZ",
+          "name": "Login do atualizar-chamado"
+        }
+      }
+    },
+    {
+      "id": "2f1bc3e6-58fe-4a74-aaff-d02e3dcec3a0",
+      "name": "Validar pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Validar pedido\" (Run Once for Each Item), do fluxo atualizar-chamado.\n// Confere o pedido da equipe antes de tocar no banco (RF-07, D-042, D-043,\n// D-047). O Form Trigger 2.1 devolve os campos pelo rótulo (D-040). As\n// mensagens citam só o campo, e nunca o texto da solução.\nconst ACOES = { Assumir: 'assumir', Resolver: 'resolver', Encerrar: 'encerrar' };\nconst PROTOCOLO = /^\\d{4}-\\d{6,}$/;\nconst MAXIMO_SOLUCAO = 5000;\n\nconst resposta = $input.item.json;\nconst texto = (valor) => (typeof valor === 'string' ? valor.trim() : '');\n\nconst protocolo = texto(resposta['Protocolo']);\nconst acao = ACOES[resposta['Ação']] ?? null;\nconst responsavel = texto(resposta['Responsável']);\nconst solucao = texto(resposta['Solução']);\n\nconst motivos = [];\nif (protocolo === '') motivos.push('Protocolo: obrigatório');\nelse if (!PROTOCOLO.test(protocolo)) motivos.push('Protocolo: use o formato do e-mail, como 2026-000042');\nif (acao === null) motivos.push('Ação: escolha assumir, resolver ou encerrar');\nif (responsavel === '') motivos.push('Responsável: obrigatório');\nif (acao === 'resolver') {\n  if (solucao === '') motivos.push('Solução: obrigatória para resolver');\n  // Conta caracteres, e não unidades UTF-16: um emoji conta como um.\n  else if ([...solucao].length > MAXIMO_SOLUCAO) motivos.push(`Solução: mais de ${MAXIMO_SOLUCAO} caracteres`);\n}\n\nreturn {\n  json: {\n    valido: motivos.length === 0,\n    motivos,\n    protocolo,\n    acao,\n    responsavel,\n    // A solução só vale para resolver; nas outras ações, o texto é ignorado.\n    solucao: acao === 'resolver' ? solucao : null,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "43f64355-e2d2-49b1-a37c-6f69fd9f0080",
+      "name": "Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "dd52b4e6-8284-4291-a63f-ba8f5ce4d480",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "27709211-29e8-40f5-ad93-e6613dcda05e",
+      "name": "Responder recusa",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { formSubmittedText: 'Nada foi gravado. ' + $json.motivos.join('; ') + '. Corrija e envie de novo.' } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "73de560f-ac0c-44e8-ae05-e29af0ad6bb8",
+      "name": "Remover segredos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Remover segredos\" (Run Once for Each Item), do fluxo atualizar-chamado.\n// Tira senhas e tokens da descrição da solução antes de gravar e de mandar ao\n// solicitante (RN-01, D-043). As expressões são cópia das dos nós \"Remover\n// segredos\" do abrir-chamado e \"Limpar texto\" do classificar-chamado: mude as\n// três juntas. É uma heurística (D-002).\nconst entrada = $input.item.json;\n\n// Fronteira de palavra que funciona com acentos (o \\b do JavaScript só vê ASCII).\nconst ANTES = '(?<![\\\\p{L}\\\\p{N}_])';\nconst DEPOIS = '(?![\\\\p{L}\\\\p{N}_])';\n\n// --- Segredos ---------------------------------------------------------------\nconst TOKENS = [\n  /eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}/g, // JWT\n  /(?<![A-Za-z0-9])gh[pousr]_[A-Za-z0-9]{20,}/g, // GitHub\n  /(?<![A-Za-z0-9])github_pat_[A-Za-z0-9_]{20,}/g,\n  /(?<![A-Za-z0-9])glpat-[A-Za-z0-9_-]{20,}/g, // GitLab\n  /(?<![A-Za-z0-9])sk-[A-Za-z0-9_-]{16,}/g, // OpenAI e outros\n  /(?<![A-Za-z0-9])xox[abprs]-[A-Za-z0-9-]{10,}/g, // Slack\n  /(?<![A-Za-z0-9])AKIA[0-9A-Z]{16}(?![A-Za-z0-9])/g, // AWS\n];\nconst PALAVRA_DE_SENHA = '(?:senha|password|passwd|pwd|pin|token|chave de acesso|c[óo]digo de acesso)';\nconst ASPAS = '[\"\\'“”‘’]';\n// Até seis palavras entre \"senha\" e o conector, como em \"a senha do Wi-Fi da sala é X\".\nconst PALAVRAS_NO_MEIO = '(?:\\\\s+[^\\\\s.,;:!?\"\\'“”‘’]+){0,6}?';\nconst QUALIFICADOR = '(?:\\\\s+(?:nova|novo|atual|antiga|provis[óo]ria|tempor[áa]ria|inicial|padr[ãa]o|d[aoe]s?\\\\s+[\\\\p{L}-]+))';\n// \"senha: X\", \"a senha nova é X\", \"minha senha do e-mail ficou X\", \"password=X\".\n// \"não é\" não conta como conector: \"a senha não é aceita\" não traz senha.\nconst SENHA_COM_CONECTOR = new RegExp(\n  `(${ANTES}${PALAVRA_DE_SENHA}${DEPOIS}${PALAVRAS_NO_MEIO}\\\\s*(?::|=|${ANTES}(?<!n[ãa]o\\\\s)(?:é|eh|era|foi|ficou|seria|virou)${DEPOIS})\\\\s*${ASPAS}?)([^\\\\s\"'“”‘’]{3,})`,\n  'giu',\n);\n// \"tentei a senha Tucano!88\": sem conector, só se o valor tem dígito ou símbolo.\nconst SENHA_SEM_CONECTOR = new RegExp(\n  `(${ANTES}${PALAVRA_DE_SENHA}${DEPOIS}${QUALIFICADOR}{0,3}\\\\s+${ASPAS}?)((?=[^\\\\s\"'“”‘’]*[0-9@#$%&*!?])[^\\\\s\"'“”‘’]{4,})`,\n  'giu',\n);\n\nlet segredosRemovidos = 0;\n\nfunction removerSegredos(texto) {\n  let resultado = texto;\n  for (const token of TOKENS) {\n    resultado = resultado.replace(token, () => {\n      segredosRemovidos++;\n      return '[SEGREDO]';\n    });\n  }\n  for (const expressao of [SENHA_COM_CONECTOR, SENHA_SEM_CONECTOR]) {\n    resultado = resultado.replace(expressao, (trecho, prefixo, valor) => {\n      if (valor.startsWith('[SEGREDO]')) return trecho;\n      segredosRemovidos++;\n      return `${prefixo}[SEGREDO]`;\n    });\n  }\n  return resultado;\n}\n\nreturn {\n  json: {\n    ...entrada,\n    solucao: entrada.solucao === null ? null : removerSegredos(entrada.solucao),\n    segredos_removidos: segredosRemovidos,\n  },\n};\n"
+      }
+    },
+    {
+      "id": "6c2712de-cc8f-4b53-aed5-98ddd319391c",
+      "name": "Aplicar ação",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        880,
+        -100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Aplica a ação da equipe e registra o evento (RF-07, RF-10, D-042 a D-044,\n-- D-047). Cada ação só vale numa situação:\n--   assumir:  encaminhado -> em_atendimento, e grava a primeira resposta;\n--   resolver: encaminhado ou em_atendimento -> resolvido, e grava a solução e,\n--             se ninguém tinha assumido, também a primeira resposta (D-044);\n--   encerrar: resolvido -> encerrado (D-042).\n-- Sempre devolve uma linha: `aplicada` diz se a ação valeu, e `situacao_antes`\n-- explica a recusa (nula quando o protocolo não existe). O evento guarda o\n-- responsável e os horários, mas nunca o texto da solução.\nWITH antes AS (\n    SELECT id, situacao, primeira_resposta_em\n    FROM chamados\n    WHERE protocolo = $1\n    FOR UPDATE\n),\natualizado AS (\n    UPDATE chamados c\n    SET situacao = CASE $2::text WHEN 'assumir' THEN 'em_atendimento'\n                                 WHEN 'resolver' THEN 'resolvido'\n                                 WHEN 'encerrar' THEN 'encerrado' END,\n        primeira_resposta_em = CASE WHEN $2::text IN ('assumir', 'resolver')\n                                    THEN coalesce(c.primeira_resposta_em, now())\n                                    ELSE c.primeira_resposta_em END,\n        solucao_em = CASE WHEN $2::text = 'resolver' THEN now() ELSE c.solucao_em END,\n        solucao = CASE WHEN $2::text = 'resolver' THEN $4::text ELSE c.solucao END\n    FROM antes a\n    WHERE c.id = a.id\n      AND (   ($2::text = 'assumir' AND a.situacao = 'encaminhado')\n           OR ($2::text = 'resolver' AND a.situacao IN ('encaminhado', 'em_atendimento'))\n           OR ($2::text = 'encerrar' AND a.situacao = 'resolvido'))\n    RETURNING c.*, ($2::text <> 'encerrar' AND a.primeira_resposta_em IS NULL) AS primeira_resposta_agora\n),\nevento AS (\n    INSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\n    SELECT u.id,\n           CASE $2::text WHEN 'assumir' THEN 'assumido' WHEN 'resolver' THEN 'resolvido' ELSE 'encerrado' END,\n           jsonb_strip_nulls(jsonb_build_object(\n               'responsavel', $3::text,\n               'primeira_resposta_em', CASE WHEN u.primeira_resposta_agora THEN u.primeira_resposta_em END,\n               'primeira_resposta_no_prazo', CASE WHEN u.primeira_resposta_agora THEN u.primeira_resposta_em <= u.prazo_primeira_resposta END,\n               'solucao_em', CASE WHEN $2::text = 'resolver' THEN u.solucao_em END,\n               'solucao_no_prazo', CASE WHEN $2::text = 'resolver' THEN u.solucao_em <= u.prazo_solucao END,\n               'segredos_removidos', CASE WHEN $2::text = 'resolver' THEN $5::int END\n           ))\n    FROM atualizado u\n)\nSELECT $1::text AS protocolo_pedido,\n       $2::text AS acao,\n       $3::text AS responsavel,\n       (SELECT situacao FROM antes) AS situacao_antes,\n       u.id IS NOT NULL AS aplicada,\n       u.id, u.protocolo, u.titulo, u.situacao, u.fila, u.solucao,\n       u.solicitante_nome, u.solicitante_email\nFROM (SELECT 1) AS uma_linha\nLEFT JOIN atualizado u ON true;",
+        "options": {
+          "queryReplacement": "={{ [ $json.protocolo, $json.acao, $json.responsavel, $json.solucao, $json.segredos_removidos ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "b93be78c-7918-4f97-a142-c75b78f7fb1e",
+      "name": "Montar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        -100
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Montar resultado\" (Run Once for Each Item), do fluxo atualizar-chamado.\n// Monta o texto que a equipe vê na tela depois do envio e diz qual e-mail o\n// solicitante recebe: ao assumir (D-044) e ao resolver (RF-07). Encerrar não\n// manda e-mail (D-042).\nconst SITUACOES = {\n  aberto: 'aberto, ainda sem classificação',\n  em_revisao: 'em revisão na triagem',\n  encaminhado: 'encaminhado, sem ninguém que tenha assumido',\n  em_atendimento: 'em atendimento',\n  resolvido: 'resolvido',\n  encerrado: 'encerrado',\n};\nconst QUANDO_VALE = {\n  assumir: 'Assumir só vale para um chamado encaminhado.',\n  resolver: 'Resolver só vale para um chamado encaminhado ou em atendimento.',\n  encerrar: 'Encerrar só vale para um chamado resolvido.',\n};\n\nconst r = $input.item.json;\nconst segredos = $('Remover segredos').item.json.segredos_removidos;\nlet aviso = null;\nlet mensagem;\nif (r.situacao_antes === null) {\n  mensagem = `Nada foi gravado. Nenhum chamado tem o protocolo ${r.protocolo_pedido}.`;\n} else if (!r.aplicada) {\n  mensagem = `Nada foi gravado. O chamado ${r.protocolo_pedido} está ${SITUACOES[r.situacao_antes] ?? r.situacao_antes}. ${QUANDO_VALE[r.acao]}`;\n} else if (r.acao === 'assumir') {\n  aviso = 'assumido';\n  mensagem = `Chamado ${r.protocolo} assumido por ${r.responsavel}. O solicitante vai receber um e-mail.`;\n} else if (r.acao === 'resolver') {\n  aviso = 'resolvido';\n  mensagem = `Chamado ${r.protocolo} resolvido por ${r.responsavel}. A solução vai ao solicitante por e-mail.`;\n  if (segredos > 0) mensagem += ' Um trecho que parecia senha ou token foi trocado por [SEGREDO].';\n} else {\n  mensagem = `Chamado ${r.protocolo} encerrado por ${r.responsavel}.`;\n}\n\nreturn { json: { ...r, aviso, mensagem } };\n"
+      }
+    },
+    {
+      "id": "bef40667-ea31-4f1a-aa78-f21ae3396db0",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1320,
+        -100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { formSubmittedText: $json.mensagem } }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "fd016621-965d-4ee7-af7b-60b4b9e2c8c7",
+      "name": "Assumiu?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1540,
+        -100
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "5de23210-1d6e-49d3-a497-3e6f54a6a362",
+              "leftValue": "={{ $json.aviso }}",
+              "rightValue": "assumido",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "68104481-d727-4e66-a342-f4efae3158ba",
+      "name": "Avisar que foi assumido",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1760,
+        -200
+      ],
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $json.solicitante_email }}",
+        "subject": "=Chamado {{ $json.protocolo }} em atendimento",
+        "emailFormat": "text",
+        "text": "=Olá, {{ $json.solicitante_nome }}.\n\nA equipe {{ $json.fila }} começou o atendimento do seu chamado.\n\nProtocolo: {{ $json.protocolo }}\nTítulo: {{ $json.titulo }}\n\nQuando ele for resolvido, você recebe outro e-mail com a solução.\n\nCentral de chamados",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "eae0c728-f8c7-4995-a8a5-7b813cc6649e",
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "9c101439-b193-4bce-a641-9e7b78c72e36",
+      "name": "Resolveu?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "19544711-9df5-4754-ab9d-cb8938a3627c",
+              "leftValue": "={{ $json.aviso }}",
+              "rightValue": "resolvido",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8c19942f-25e2-4a1c-ad83-0eba5538d0fe",
+      "name": "Mandar a solução",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1980,
+        -100
+      ],
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $json.solicitante_email }}",
+        "subject": "=Chamado {{ $json.protocolo }} resolvido",
+        "emailFormat": "text",
+        "text": "=Olá, {{ $json.solicitante_nome }}.\n\nSeu chamado foi resolvido pela equipe {{ $json.fila }}.\n\nProtocolo: {{ $json.protocolo }}\nTítulo: {{ $json.titulo }}\n\nSolução:\n{{ $json.solucao }}\n\nSe o problema continuar, abra um novo chamado e cite o protocolo {{ $json.protocolo }}.\n\nCentral de chamados",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "4c8a0397-ec44-434d-aaf7-14f6b536af50",
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Formulário": {
+      "main": [
+        [
+          {
+            "node": "Validar pedido",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar pedido": {
+      "main": [
+        [
+          {
+            "node": "Válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Válido?": {
+      "main": [
+        [
+          {
+            "node": "Remover segredos",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder recusa",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remover segredos": {
+      "main": [
+        [
+          {
+            "node": "Aplicar ação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aplicar ação": {
+      "main": [
+        [
+          {
+            "node": "Montar resultado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar resultado": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder": {
+      "main": [
+        [
+          {
+            "node": "Assumiu?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Assumiu?": {
+      "main": [
+        [
+          {
+            "node": "Avisar que foi assumido",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Resolveu?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resolveu?": {
+      "main": [
+        [
+          {
+            "node": "Mandar a solução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "ce4417ed-b53c-43b9-b3fe-12e49cc6ba60",
+  "activeVersionId": "ce4417ed-b53c-43b9-b3fe-12e49cc6ba60",
+  "versionCounter": 1,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

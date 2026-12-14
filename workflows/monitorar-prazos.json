@@ -1,0 +1,215 @@
+{
+  "updatedAt": "2026-12-14T22:01:11.577Z",
+  "createdAt": "2026-12-14T21:59:46.004Z",
+  "id": "MonitorPrazoF104",
+  "name": "monitorar-prazos",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "e4859826-e600-4d2a-a2c8-3557263039ee",
+      "name": "A cada 30 minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 */30 8-17 * * 1-5"
+            },
+            {
+              "field": "cronExpression",
+              "expression": "0 0 18 * * 1-5"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "1befc42e-72b1-4e31-a09d-a0abfe96abc6",
+      "name": "Rodar agora",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "3cc94fed-7f29-4eb9-ac8f-1dd93b655c83",
+      "name": "Prazos a avisar",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Marcos de prazo a avisar (RF-08, D-045). Vigia o prazo de primeira resposta\n-- enquanto ninguém assumiu o chamado e o de solução enquanto ele não foi\n-- resolvido. O marco de 80% é prazo_util(aberto_em, 0,8 x horas da prioridade)\n-- (D-029), e o vencimento é o prazo gravado. Cada marco gera um só aviso por\n-- prazo: o evento `avisado` (80%) ou `vencido` já gravado tira o marco da\n-- lista. Um prazo vencido nunca recebe o aviso de 80% depois do vencimento.\n-- Chamados em revisão ainda não têm prazo gravado e ficam de fora (D-035).\nWITH cfg AS (\n    SELECT (SELECT valor ->> 'fuso' FROM configuracao WHERE chave = 'horario_util') AS fuso,\n           (SELECT valor FROM configuracao WHERE chave = 'prazos') AS prazos,\n           (SELECT valor #>> '{}' FROM configuracao WHERE chave = 'email_coordenacao') AS coordenacao\n),\nvigiados AS (\n    SELECT c.id, 'primeira_resposta' AS prazo, c.prazo_primeira_resposta AS vence_em,\n           (cfg.prazos -> c.prioridade ->> 'primeira_resposta_horas')::numeric AS horas\n    FROM chamados c, cfg\n    WHERE c.situacao = 'encaminhado' AND c.primeira_resposta_em IS NULL\n      AND c.prazo_primeira_resposta IS NOT NULL\n    UNION ALL\n    SELECT c.id, 'solucao', c.prazo_solucao,\n           (cfg.prazos -> c.prioridade ->> 'solucao_horas')::numeric\n    FROM chamados c, cfg\n    WHERE c.situacao IN ('encaminhado', 'em_atendimento') AND c.solucao_em IS NULL\n      AND c.prazo_solucao IS NOT NULL\n),\nmarcos AS (\n    SELECT v.id, v.prazo, v.vence_em, m.marco_80_em,\n           CASE WHEN now() >= v.vence_em THEN 'vencido'\n                WHEN now() >= m.marco_80_em THEN 'avisado'\n           END AS evento\n    FROM vigiados v\n    JOIN chamados c ON c.id = v.id\n    CROSS JOIN LATERAL (\n        SELECT CASE WHEN v.horas IS NOT NULL THEN prazo_util(c.aberto_em, 0.8 * v.horas) END AS marco_80_em\n    ) m\n)\nSELECT c.id AS chamado_id, c.protocolo, c.titulo, c.situacao, c.fila,\n       m.prazo, m.evento, m.vence_em, m.marco_80_em,\n       concat_ws(', ', f.email, CASE WHEN m.evento = 'vencido' THEN cfg.coordenacao END) AS para,\n       CASE c.prioridade\n           WHEN 'baixa' THEN 'Baixa'\n           WHEN 'media' THEN 'Média'\n           WHEN 'alta' THEN 'Alta'\n           WHEN 'critica' THEN 'Crítica'\n       END AS prioridade_texto,\n       to_char(c.aberto_em AT TIME ZONE cfg.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS aberto_em_texto,\n       to_char(m.vence_em AT TIME ZONE cfg.fuso, 'DD/MM/YYYY \"às\" HH24:MI') AS vence_em_texto\nFROM marcos m\nJOIN chamados c ON c.id = m.id\nJOIN filas f ON f.categoria = c.categoria\nCROSS JOIN cfg\nWHERE m.evento IS NOT NULL\n  AND NOT EXISTS (\n      SELECT 1 FROM eventos_chamado e\n      WHERE e.chamado_id = m.id AND e.tipo = m.evento AND e.detalhes ->> 'prazo' = m.prazo\n  )\nORDER BY m.vence_em, c.id, m.prazo;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "5bd6473c-bae2-474e-a22c-a088c0c6eefd",
+      "name": "Montar aviso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Montar aviso\" (Run Once for Each Item), do fluxo monitorar-prazos.\n// Monta o e-mail de um marco de prazo (RF-08, D-045): o de 80% vai à fila, e o\n// de vencimento vai à fila e à coordenação (D-046). O aviso não copia a\n// descrição do chamado.\nconst PRAZOS = { primeira_resposta: 'primeira resposta', solucao: 'solução' };\nconst SITUACOES = { encaminhado: 'encaminhado, sem ninguém que tenha assumido', em_atendimento: 'em atendimento' };\n\nconst r = $input.item.json;\nconst prazo = PRAZOS[r.prazo];\nconst venceu = r.evento === 'vencido';\n\nconst assunto = venceu\n  ? `[${r.protocolo}] Prazo de ${prazo} vencido: ${r.titulo}`\n  : `[${r.protocolo}] 80% do prazo de ${prazo}: ${r.titulo}`;\nconst abertura = venceu\n  ? `O prazo de ${prazo} do chamado ${r.protocolo} venceu em ${r.vence_em_texto}.`\n  : `O chamado ${r.protocolo} já consumiu 80% do prazo de ${prazo}, que vence em ${r.vence_em_texto}.`;\nconst pedido = r.prazo === 'primeira_resposta'\n  ? 'Assuma o chamado no formulário de atualização para registrar a primeira resposta.'\n  : 'Resolva o chamado no formulário de atualização, com a descrição da solução.';\n\nconst texto = [\n  abertura,\n  '',\n  `Equipe: ${r.fila}`,\n  `Prioridade: ${r.prioridade_texto}`,\n  `Situação: ${SITUACOES[r.situacao] ?? r.situacao}`,\n  `Aberto em: ${r.aberto_em_texto}`,\n  `Título: ${r.titulo}`,\n  '',\n  pedido,\n  ...(venceu ? ['A coordenação recebeu este aviso junto com a equipe.'] : []),\n  '',\n  'Central de chamados',\n].join('\\n');\n\nreturn { json: { ...r, assunto, texto } };\n"
+      }
+    },
+    {
+      "id": "4f4d60ef-54f6-489e-afac-f484f93c6016",
+      "name": "Avisar",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $json.para }}",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "c3f1b72d-c5d2-4503-a2ba-2778f8fa5683",
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "c2892a11-cc2d-4799-ad01-9d38ef753e08",
+      "name": "Registrar aviso",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Registra o aviso mandado (RF-10, D-045): `avisado` no marco de 80% e\n-- `vencido` no vencimento, com o prazo a que se refere. O evento tira o marco\n-- das próximas rodadas. Ele só é gravado depois do envio: se o e-mail falhar,\n-- o aviso sai de novo na rodada seguinte.\nINSERT INTO eventos_chamado (chamado_id, tipo, detalhes)\nVALUES ($1, $2, $3::jsonb);",
+        "options": {
+          "queryReplacement": "={{ [ $('Montar aviso').item.json.chamado_id, $('Montar aviso').item.json.evento, { prazo: $('Montar aviso').item.json.prazo, vence_em: $('Montar aviso').item.json.vence_em, marco_80_em: $('Montar aviso').item.json.marco_80_em, para: $('Montar aviso').item.json.para.split(', ') } ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "A cada 30 minutos": {
+      "main": [
+        [
+          {
+            "node": "Prazos a avisar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rodar agora": {
+      "main": [
+        [
+          {
+            "node": "Prazos a avisar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prazos a avisar": {
+      "main": [
+        [
+          {
+            "node": "Montar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar aviso": {
+      "main": [
+        [
+          {
+            "node": "Avisar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar": {
+      "main": [
+        [
+          {
+            "node": "Registrar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": {
+    "node:A cada 30 minutos": {
+      "recurrenceRules": [
+        null,
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null,
+        null
+      ]
+    }
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "303a55e8-f659-43df-9326-d1d19836a988",
+  "activeVersionId": "303a55e8-f659-43df-9326-d1d19836a988",
+  "versionCounter": 2,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}
