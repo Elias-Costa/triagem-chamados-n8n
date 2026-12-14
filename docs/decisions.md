@@ -78,6 +78,13 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-038](#d-038--nao_e_chamado-sem-aviso-de-fila) | 2026-12-14 | `nao_e_chamado` sem aviso de fila | aceita | — |
 | [D-039](#d-039--remetente-dos-e-mails) | 2026-12-14 | Remetente dos e-mails | aceita | — |
 | [D-040](#d-040--resposta-do-formulário-pelo-nó-de-resposta) | 2026-12-14 | Resposta do formulário pelo nó de resposta | aceita | — |
+| [D-041](#d-041--montagem-dos-fluxos-da-f1-04-pelo-agente) | 2026-12-14 | Montagem dos fluxos da F1-04 pelo agente | aceita | — |
+| [D-042](#d-042--encerramento-e-reabertura) | 2026-12-14 | Encerramento e reabertura | aceita | — |
+| [D-043](#d-043--descrição-da-solução) | 2026-12-14 | Descrição da solução | aceita | — |
+| [D-044](#d-044--primeira-resposta-e-aviso-ao-assumir) | 2026-12-14 | Primeira resposta e aviso ao assumir | aceita | — |
+| [D-045](#d-045--prazos-vigiados-pelo-monitor) | 2026-12-14 | Prazos vigiados pelo monitor | aceita | — |
+| [D-046](#d-046--e-mail-da-coordenação) | 2026-12-14 | E-mail da coordenação | aceita | — |
+| [D-047](#d-047--login-e-responsável-no-formulário-de-atualização) | 2026-12-14 | Login e responsável no formulário de atualização | aceita | — |
 
 ---
 
@@ -665,3 +672,101 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Documentos afetados**: `workflows/abrir-chamado.json`
 - **ADR**: —
 - **Substitui**: D-032
+
+### D-041 — Montagem dos fluxos da F1-04 pelo agente
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` diz que o humano monta os fluxos no editor. O D-028 e o D-033 abriram exceções só para a F1-02 e a F1-03. Na F1-04, o humano pediu que o agente monte também `atualizar-chamado` e `monitorar-prazos`.
+- **Opções consideradas**: 1) O agente monta por importação, nos termos do D-033 — os fluxos chegam testados, mas o humano revisa fluxos que não montou. 2) O humano monta pelo roteiro — segue a regra do `AGENTS.md`, com mais idas e voltas.
+- **Decisão**: Opção 1, só na F1-04. O agente escreve o JSON dos dois fluxos fora de `workflows/`, importa com `n8n import:workflow`, publica com `n8n publish:workflow`, testa e exporta (D-027). As credenciais `Banco atendimento` e `Mailpit` já existem. A credencial Basic Auth do formulário usa a senha do `.env` (D-047) e é criada pelo humano no editor, porque o agente não lê nem altera o `.env`. O humano confere os dois fluxos no editor antes do commit.
+- **Consequências**: + os fluxos chegam ao humano já testados / − o humano revisa fluxos que não montou; o `AGENTS.md` não muda. Com três exceções seguidas, uma decisão própria pode rever a regra do `AGENTS.md`.
+- **Y-statement**: No contexto de dois fluxos da F1-04 que a CLI do n8n consegue importar e publicar, diante do pedido do humano para não montá-los à mão, decidimos que o agente os monta por importação só nesta tarefa para entregá-los testados, aceitando que o humano revise fluxos que não montou.
+- **Documentos afetados**: plano da F1 (F1-04) · `.claude/montagem-f1-04.md` (fica como referência)
+- **ADR**: —
+- **Substitui**: —
+
+### D-042 — Encerramento e reabertura
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O plano da F1-04 previa duas perguntas: quem pode encerrar um chamado e se um chamado resolvido reabre quando o solicitante responde. Com a autenticação básica, toda a equipe usa o mesmo login (D-047). O projeto não conversa com o usuário nem lê respostas de e-mail (D-001).
+- **Opções consideradas**: 1) A equipe encerra pelo formulário, só chamados `resolvido`, sem reabertura — simples, mas um chamado duplicado precisa ser resolvido antes de encerrar. 2) A equipe encerra em qualquer situação depois do encaminhamento, com motivo — cobre duplicados, mas deixa chamados encerrados sem `solucao_em`. 3) Encerramento automático alguns dias úteis depois da solução — ninguém esquece de encerrar, com mais regra no monitor. 4) A equipe encerra e também reabre — exige um tipo de evento novo no `CHECK` e uma regra para os prazos na reabertura.
+- **Decisão**: Opção 1. A ação "encerrar" só vale para um chamado `resolvido`, grava o evento `encerrado` e não manda e-mail. Na F1, um chamado resolvido não reabre: se o problema voltar, o solicitante abre outro chamado citando o protocolo, como diz o e-mail da solução.
+- **Consequências**: + a regra é simples, e o `CHECK` dos eventos não muda / − um chamado duplicado ou aberto por engano passa por "resolver", com uma explicação ao solicitante, antes de ser encerrado; a reabertura fica para depois da `v0.1.0`.
+- **Y-statement**: No contexto de um formulário de atendimento com um login único e sem leitura de respostas do solicitante, diante da escolha de quem encerra e se o chamado reabre, decidimos que a equipe encerra só chamados resolvidos e que nada reabre na F1 para manter a regra simples, aceitando que um duplicado precise ser resolvido antes de encerrado.
+- **Documentos afetados**: requisitos.md §2 (linha do `atualizar-chamado`) e RF-07
+- **ADR**: —
+- **Substitui**: —
+
+### D-043 — Descrição da solução
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-04 pede que a equipe resolva o chamado com a descrição da solução, e o RF-07 manda avisar o solicitante da solução. A tabela `chamados` só tem o horário (`solucao_em`), e não o texto. A equipe pode escrever na solução uma senha provisória, que o RN-01 tiraria do texto de um chamado.
+- **Opções consideradas**: 1) Uma coluna nova, `chamados.solucao`, com a remoção de segredos antes de gravar e de mandar — nenhuma senha no banco nem no e-mail, mas muda o schema e cria uma terceira cópia do código de remoção. 2) A coluna nova sem a remoção, com um aviso no formulário — sem cópia do código, mas uma senha escrita pela equipe vai ao banco e ao e-mail. 3) O texto só nos detalhes do evento `resolvido` — sem mudar o schema, mas a solução fica fora do chamado.
+- **Decisão**: Opção 1. Um script novo, `sql/005_atendimento_e_prazos.sql`, cria a coluna `chamados.solucao`. A descrição é obrigatória para resolver, tem até 5000 caracteres e passa pela mesma remoção de segredos do RN-01 antes de ser gravada e mandada ao solicitante. O evento `resolvido` registra quantos segredos saíram, sem copiar o texto.
+- **Consequências**: + uma senha provisória escrita na solução não chega ao banco nem ao e-mail / − muda o schema, e o script novo é aplicado à mão no volume existente (D-010); o código de remoção passa a ter três cópias, que precisam mudar juntas (a checagem na CI da F1-06 compara as três).
+- **Y-statement**: No contexto de uma solução escrita pela equipe e mandada ao solicitante, diante da falta de onde guardá-la e do risco de uma senha provisória no texto, decidimos guardá-la numa coluna nova, depois da mesma remoção de segredos do chamado, para que nenhuma senha chegue ao banco ou ao e-mail, aceitando mudar o schema e manter uma terceira cópia do código de remoção.
+- **Documentos afetados**: requisitos.md §2.1, §5 (`chamados`) e RN-01 · `sql/005_atendimento_e_prazos.sql`
+- **ADR**: —
+- **Substitui**: —
+
+### D-044 — Primeira resposta e aviso ao assumir
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-07 só manda avisar o solicitante da solução, mas é a ação "assumir" que grava o horário da primeira resposta (`primeira_resposta_em`). Sem um e-mail, a primeira resposta seria um marco interno, que o solicitante não vê.
+- **Opções consideradas**: 1) Um e-mail curto ao solicitante quando a equipe assume — o horário gravado corresponde a um contato real, com um e-mail a mais por chamado. 2) Só o e-mail da solução, como diz o RF-07 — menos e-mails, mas a primeira resposta não chega ao solicitante.
+- **Decisão**: Opção 1. Quando a equipe assume o chamado, o solicitante recebe um e-mail curto, com o protocolo, o título e a equipe. A primeira resposta é gravada quando a equipe assume ou, se ela resolver sem ter assumido, junto com a solução, porque o e-mail da solução também é um contato com o solicitante.
+- **Consequências**: + o horário da primeira resposta, que o monitor e o relatório usam, corresponde a um contato com o solicitante / − um e-mail a mais por chamado; o RF-07 ganha esse aviso.
+- **Y-statement**: No contexto de uma primeira resposta gravada quando a equipe assume o chamado, diante de o RF-07 só avisar o solicitante da solução, decidimos mandar um e-mail curto ao assumir para que a primeira resposta seja um contato real, aceitando um e-mail a mais por chamado.
+- **Documentos afetados**: requisitos.md §2 (linha do `atualizar-chamado`) e RF-07
+- **ADR**: —
+- **Substitui**: —
+
+### D-045 — Prazos vigiados pelo monitor
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-08 manda avisar quando o chamado consome 80% "do prazo" e quando "ele" vence, mas cada chamado tem dois prazos, o de primeira resposta e o de solução. O D-029 já previa a função `prazo_util` no aviso de 80%.
+- **Opções consideradas**: 1) Os dois prazos — o prazo curto, de 1 a 8 horas úteis, também é cobrado, com até quatro avisos por chamado. 2) Só o prazo de solução — dois avisos por chamado, mas um chamado que ninguém assumiu só aparece quando o prazo de solução chega a 80%.
+- **Decisão**: Opção 1. O `monitorar-prazos` vigia o prazo de primeira resposta enquanto ninguém assumiu o chamado e o de solução enquanto ele não foi resolvido. O marco de 80% é `prazo_util(aberto_em, 0,8 × horas da prioridade)`, com as horas de `configuracao` (D-029), e o vencimento é o prazo gravado no chamado. Cada marco gera um só aviso por prazo, controlado pelos eventos `avisado` (80%, à fila) e `vencido` (à fila e à coordenação, D-046). Um chamado que já venceu recebe só o aviso de vencimento, e nunca o de 80% depois dele.
+- **Consequências**: + a demora para assumir também gera aviso, e nenhum aviso se repete / − até quatro avisos por chamado; o marco de 80% é recalculado com a configuração atual e, se faltavam feriados quando o prazo foi gravado (D-036), pode cair depois do vencimento, e então só sai o aviso de vencimento.
+- **Y-statement**: No contexto de chamados com dois prazos e de um requisito que fala de "o prazo", diante da escolha de quais vigiar, decidimos vigiar os dois, com um aviso por marco controlado pelos eventos, para cobrar também a primeira resposta, aceitando até quatro avisos por chamado.
+- **Documentos afetados**: requisitos.md §2 (linha do `monitorar-prazos`) e RF-08
+- **ADR**: —
+- **Substitui**: —
+
+### D-046 — E-mail da coordenação
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: No vencimento, o RF-08 manda avisar "a fila e a coordenação", mas nenhum documento define o e-mail da coordenação.
+- **Opções consideradas**: 1) `coordenacao@empresa.test` numa chave nova de `configuracao` — segue a regra de que a configuração vem do banco e muda sem editar o fluxo. 2) O mesmo endereço fixo no nó de e-mail, como o remetente (D-039) — sem SQL, mas mudar o endereço exige editar o fluxo. 3) Reusar `triagem@empresa.test` — nenhum endereço novo, mas mistura dois papéis.
+- **Decisão**: Opção 1. A chave `email_coordenacao` de `configuracao`, inserida pelo `sql/005_atendimento_e_prazos.sql`, guarda `coordenacao@empresa.test`, no domínio reservado do D-014.
+- **Consequências**: + o endereço muda por um UPDATE, sem editar o fluxo / − mais uma linha de dados no script novo.
+- **Y-statement**: No contexto de um aviso de vencimento que vai também à coordenação, diante da falta de um endereço para ela, decidimos guardar `coordenacao@empresa.test` numa chave de `configuracao` para que a configuração continue no banco, aceitando mais uma linha no script novo.
+- **Documentos afetados**: requisitos.md §5 (`configuracao`) · `sql/005_atendimento_e_prazos.sql`
+- **ADR**: —
+- **Substitui**: —
+
+### D-047 — Login e responsável no formulário de atualização
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A §2 pede o `atualizar-chamado` com autenticação básica. O Form Trigger aceita uma credencial só, então a equipe divide um login, e o fluxo não sabe quem agiu. O n8n 3.5.7 também oferece no Form Trigger, da versão 2.6 em diante, a autenticação pela conta do n8n, que identifica a pessoa.
+- **Opções consideradas**: 1) Autenticação básica com um login único e um campo obrigatório "Responsável", gravado nos eventos — o evento diz quem agiu, mas o nome é declarado. 2) Autenticação básica sem identificar — o mais simples, mas não se sabe quem assumiu. 3) Autenticação pela conta do n8n — identidade verificada e nenhum segredo novo, mas troca a autenticação básica da §2, e cada atendente precisa de uma conta no n8n.
+- **Decisão**: Opção 1. O login é o usuário `equipe` com a senha `ATUALIZAR_CHAMADO_SENHA` do `.env`, na credencial Basic Auth `Login do atualizar-chamado`. O formulário tem o campo obrigatório "Responsável", com o nome de quem age, gravado só nos detalhes dos eventos `assumido`, `resolvido` e `encerrado`, sem coluna nova.
+- **Consequências**: + os eventos dizem quem assumiu, resolveu ou encerrou, sem mudar o schema / − o nome é declarado, e não verificado, e quem tem o login age em nome de qualquer pessoa; um segredo a mais no `.env`, e um `.env` criado antes da F1-04 precisa ganhar a linha nova.
+- **Y-statement**: No contexto de um formulário interno com autenticação básica e login único, diante de o fluxo não saber quem agiu, decidimos pedir o nome do responsável no formulário e gravá-lo nos eventos para registrar quem atendeu, aceitando que o nome seja declarado, e não verificado.
+- **Documentos afetados**: requisitos.md §2 (linha do `atualizar-chamado`) · `.env.example` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
