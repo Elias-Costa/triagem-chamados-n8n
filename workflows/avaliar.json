@@ -1,0 +1,142 @@
+{
+  "updatedAt": "2026-12-14T16:14:26.767Z",
+  "createdAt": "2026-12-14T16:14:26.767Z",
+  "id": "AvaliarF102Webhk",
+  "name": "avaliar",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "9179249f-fd11-4f65-9148-471c40e292e2",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "adcbfec3-9d0b-4cf4-843b-9c5552d6c9c8",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "avaliar",
+        "authentication": "headerAuth",
+        "responseMode": "lastNode",
+        "responseData": "firstEntryJson",
+        "options": {}
+      },
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "TokenAvaliarF102",
+          "name": "Token do avaliar"
+        }
+      }
+    },
+    {
+      "id": "c3f33ab1-0040-4e27-8685-53a15dded5d4",
+      "name": "Classificar chamado",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "source": "database",
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "ClassificarF1020",
+          "cachedResultName": "classificar-chamado"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "titulo": "={{ $json.body.titulo }}",
+            "descricao": "={{ $json.body.descricao }}",
+            "solicitante_nome": "={{ $json.body.solicitante_nome }}",
+            "solicitante_email": "={{ $json.body.solicitante_email }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "titulo",
+              "displayName": "titulo",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "descricao",
+              "displayName": "descricao",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "solicitante_nome",
+              "displayName": "solicitante_nome",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            },
+            {
+              "id": "solicitante_email",
+              "displayName": "solicitante_email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string",
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": true
+        },
+        "mode": "once",
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Classificar chamado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "50fe57e0-b88e-4585-8171-894cb3a2d96b",
+  "activeVersionId": "50fe57e0-b88e-4585-8171-894cb3a2d96b",
+  "versionCounter": 1,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}
