@@ -66,6 +66,18 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-026](#d-026--prompt-sem-ajuste-pelo-conjunto-do-eval) | 2026-12-13 | Prompt sem ajuste pelo conjunto do eval | aceita | — |
 | [D-027](#d-027--exportação-dos-fluxos-pelo-agente) | 2026-12-14 | Exportação dos fluxos pelo agente | aceita | — |
 | [D-028](#d-028--montagem-dos-fluxos-da-f1-02-pelo-agente) | 2026-12-14 | Montagem dos fluxos da F1-02 pelo agente | aceita | — |
+| [D-029](#d-029--prazo-em-horário-útil-por-função-sql) | 2026-12-14 | Prazo em horário útil por função SQL | aceita | — |
+| [D-030](#d-030--protocolo-por-ano-e-sequência) | 2026-12-14 | Protocolo por ano e sequência | aceita | — |
+| [D-031](#d-031--contrato-do-webhook-de-abertura) | 2026-12-14 | Contrato do webhook de abertura | aceita | — |
+| [D-032](#d-032--validação-da-abertura) | 2026-12-14 | Validação da abertura | substituída | — |
+| [D-033](#d-033--montagem-dos-fluxos-da-f1-03-pelo-agente) | 2026-12-14 | Montagem dos fluxos da F1-03 pelo agente | aceita | — |
+| [D-034](#d-034--confirmação-ao-solicitante-em-dois-e-mails) | 2026-12-14 | Confirmação ao solicitante em dois e-mails | aceita | — |
+| [D-035](#d-035--prazos-contados-desde-a-abertura) | 2026-12-14 | Prazos contados desde a abertura | aceita | — |
+| [D-036](#d-036--feriados-quando-a-brasilapi-não-responde) | 2026-12-14 | Feriados quando a BrasilAPI não responde | aceita | — |
+| [D-037](#d-037--falha-da-classificação-e-tipo-na-revisão) | 2026-12-14 | Falha da classificação e tipo na revisão | aceita | — |
+| [D-038](#d-038--nao_e_chamado-sem-aviso-de-fila) | 2026-12-14 | `nao_e_chamado` sem aviso de fila | aceita | — |
+| [D-039](#d-039--remetente-dos-e-mails) | 2026-12-14 | Remetente dos e-mails | aceita | — |
+| [D-040](#d-040--resposta-do-formulário-pelo-nó-de-resposta) | 2026-12-14 | Resposta do formulário pelo nó de resposta | aceita | — |
 
 ---
 
@@ -476,3 +488,180 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Documentos afetados**: plano da F1 (F1-02) · `.claude/montagem-f1-02.md` (fica como referência)
 - **ADR**: —
 - **Substitui**: —
+
+### D-029 — Prazo em horário útil por função SQL
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O prazo em horário útil (D-009) é calculado na abertura, depois da revisão e, na F1-04, no aviso de 80% do prazo. Os documentos não diziam onde fica esse cálculo. Num nó Code, haveria uma cópia dele em cada fluxo.
+- **Opções consideradas**: 1) Uma função `prazo_util(inicio, horas)` em PL/pgSQL, num script novo de `sql/`, que lê `configuracao` e `feriados` — uma cópia só, testável no `psql`, mas fora do editor do n8n e com mudança no schema. 2) Um nó Code em JavaScript copiado em cada fluxo — tudo visível no n8n, com duas ou três cópias que podem divergir. 3) Um subfluxo `calcular-prazos` — uma cópia em JavaScript, mas com um fluxo fora da §2 e uma execução a mais por chamado.
+- **Decisão**: Opção 1, em `sql/004_protocolo_e_prazo_util.sql`. A função soma as horas úteis a partir do início, no fuso e no horário de `horario_util`, e pula os dias fora de `dias_semana` e os dias de `feriados`. Um início fora do horário útil começa a contar na abertura seguinte. O papel `atendimento` só ganha `EXECUTE` na função.
+- **Consequências**: + o mesmo cálculo serve ao `abrir-chamado`, ao `revisar-chamado` e ao `monitorar-prazos` da F1-04, e o encaminhamento grava os dois prazos num só UPDATE / − parte da regra fica em PL/pgSQL, fora do editor do n8n; o script novo é aplicado à mão no volume existente (D-010).
+- **Y-statement**: No contexto de um prazo em horário útil calculado em três fluxos, diante do risco de manter cópias do mesmo código, decidimos escrever o cálculo numa função SQL que lê a configuração e os feriados para ter uma implementação só e testável no `psql`, aceitando parte da regra fora do editor do n8n.
+- **Documentos afetados**: `sql/004_protocolo_e_prazo_util.sql` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-030 — Protocolo por ano e sequência
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-03 grava cada chamado com protocolo (RF-02), mas nenhum documento definia o formato. A coluna `chamados.protocolo` só é texto obrigatório e único.
+- **Opções consideradas**: 1) Ano e sequência, como `2026-000042`, gerados pelo banco com um valor padrão e uma sequência própria — legível e sem colisão, mas muda o schema e o número mostra o volume de chamados. 2) Data e código aleatório, como `20261214-K7Q2XM`, gerados num nó Code — sem mudar o banco, mas menos legível, e uma colisão, muito rara, vira erro de execução. 3) Só o id — mais simples, mas sem o ano e sem cara de protocolo.
+- **Decisão**: Opção 1. O valor padrão de `protocolo` junta o ano da abertura, no fuso `America/Sao_Paulo`, e o próximo número da sequência `chamados_protocolo_seq`, com pelo menos seis dígitos. A sequência não reinicia a cada ano. O papel `atendimento` ganha `USAGE` na sequência, e o fluxo não informa o protocolo no INSERT.
+- **Consequências**: + um protocolo curto, que nenhum fluxo precisa gerar / − muda o schema (D-010); o número mostra quantos chamados foram abertos; o fuso fica fixo no valor padrão, porque um valor padrão não pode consultar `configuracao`.
+- **Y-statement**: No contexto de um protocolo sem formato definido, diante da escolha entre um número legível gerado pelo banco e um código aleatório gerado no fluxo, decidimos usar o ano e uma sequência própria como valor padrão da coluna para ter um protocolo curto e sem colisão, aceitando mudar o schema e mostrar o volume de chamados.
+- **Documentos afetados**: `sql/004_protocolo_e_prazo_util.sql`
+- **ADR**: —
+- **Substitui**: —
+
+### D-031 — Contrato do webhook de abertura
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-01 pede um webhook JSON autenticado por cabeçalho, sem definir o caminho, os campos, o cabeçalho nem a resposta. O `AGENTS.md` manda perguntar antes de definir ou mudar o formato do webhook.
+- **Opções consideradas**: 1) Campos com os nomes do `avaliar` e das colunas do banco, com token próprio — vocabulário único, com uma credencial a mais. 2) Campos curtos, como os rótulos do formulário — diferem do `avaliar` e do banco. 3) Reaproveitar o `AVALIAR_TOKEN` — uma credencial a menos, mas quem pode avaliar também pode abrir chamados.
+- **Decisão**: Opção 1:
+  - `POST /webhook/chamados`. O formulário fica em `/form/abrir-chamado`, porque o mesmo caminho nos dois gatilhos daria conflito no n8n.
+  - Corpo JSON com `solicitante_nome`, `solicitante_email`, `solicitante_setor`, `titulo` e `descricao`, todos texto.
+  - Cabeçalho `X-Abrir-Chamado-Token`, com o valor de `ABRIR_CHAMADO_TOKEN` do `.env`, na credencial Header Auth `Token do abrir-chamado`. Sem o token certo, o n8n responde 403.
+  - Resposta 201 com `{"protocolo": "…", "situacao": "aberto"}` logo depois de gravar, antes da classificação, e 400 com `{"erros": […]}` quando a validação (D-032) reprova.
+- **Consequências**: + o mesmo vocabulário no webhook, no `avaliar` e no banco, e quem chama recebe o protocolo sem esperar o modelo / − um segredo a mais no `.env`; um `.env` criado antes da F1-03 precisa ganhar a linha nova.
+- **Y-statement**: No contexto de um webhook de abertura sem contrato definido, diante da escolha entre reaproveitar nomes e credenciais e criar os próprios, decidimos usar os nomes de campos do `avaliar` e do banco, com um token próprio e o protocolo na resposta, para manter um vocabulário único e separar as permissões, aceitando um segredo a mais no `.env`.
+- **Documentos afetados**: `.env.example` · `AGENTS.md` (Comandos) · `workflows/abrir-chamado.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-032 — Validação da abertura
+
+- **Data**: 2026-12-14
+- **Status**: substituída
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-03 pede a validação do chamado, sem dizer as regras. O formulário do n8n exige os campos e o formato do e-mail, mas não limita o tamanho e responde "recebido" antes de o fluxo rodar, então não consegue mostrar um erro de validação.
+- **Opções consideradas**: 1) No formulário, não gravar e mandar ao solicitante um e-mail com o motivo — o solicitante sabe o que houve, com um nó de e-mail a mais. 2) O formulário esperar o fim do fluxo e mostrar o erro — resposta direta, mas toda abertura espera o modelo, uns 15 s. 3) Limites só no webhook — mais simples, mas o banco aceita textos enormes vindos do formulário.
+- **Decisão**: Opção 1. As regras valem para os dois canais: os cinco campos são obrigatórios e não podem ficar vazios depois de tirar os espaços, o e-mail precisa ter um formato válido, o título tem até 200 caracteres e a descrição, até 5000. No webhook, a reprovação responde 400 com a lista dos erros (D-031). No formulário, nada é gravado, e o solicitante recebe um e-mail com o motivo. As mensagens de erro não repetem o texto do chamado.
+- **Consequências**: + o mesmo critério nos dois canais, e quem usa o formulário não fica sem resposta / − o formulário mostra "recebido" mesmo quando a validação reprova; nome e setor não têm limite de tamanho.
+- **Y-statement**: No contexto de um formulário que responde antes de o fluxo validar, diante do risco de um chamado reprovado sumir sem aviso, decidimos validar os dois canais com as mesmas regras e avisar por e-mail o solicitante do formulário para que ninguém fique sem resposta, aceitando que o formulário mostre "recebido" antes da validação.
+- **Documentos afetados**: `workflows/abrir-chamado.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-033 — Montagem dos fluxos da F1-03 pelo agente
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` diz que o humano monta os fluxos no editor. O D-028 abriu uma exceção só para a F1-02 e citou os fluxos da F1-03, com formulário e espera por resposta, como mais arriscados de escrever em JSON. Na F1-03, o humano pediu que o agente monte também `abrir-chamado` e `revisar-chamado`.
+- **Opções consideradas**: 1) O agente monta por importação, nos termos do D-028 — os fluxos chegam testados de ponta a ponta, mas o humano revisa fluxos que não montou. 2) O humano monta pelo roteiro — segue a regra do `AGENTS.md`, com uns 30 nós e mais idas e voltas.
+- **Decisão**: Opção 1, só na F1-03. O agente:
+  - escreve o JSON de `abrir-chamado` e `revisar-chamado` fora de `workflows/` e o importa com `n8n import:workflow`;
+  - cria a credencial `Mailpit`, que não tem segredo, com `n8n import:credentials`;
+  - publica os fluxos com `n8n publish:workflow`, testa e exporta (D-027).
+
+  As credenciais `Banco atendimento` e `Token do abrir-chamado` usam valores do `.env` e são criadas pelo humano, com comandos que o agente entrega, porque o agente não lê nem altera o `.env`. O humano confere os dois fluxos no editor antes do commit.
+- **Consequências**: + menos trabalho manual, e os fluxos chegam ao humano já testados / − o humano revisa fluxos que não montou; o `AGENTS.md` não muda, e a próxima tarefa volta à regra, salvo nova decisão.
+- **Y-statement**: No contexto de dois fluxos da F1-03 que a CLI do n8n consegue importar e publicar, diante do pedido do humano para não montá-los à mão, decidimos que o agente os monta por importação só nesta tarefa para entregá-los testados, aceitando que o humano revise fluxos que não montou.
+- **Documentos afetados**: plano da F1 (F1-03) · `.claude/montagem-f1-03.md` (fica como referência)
+- **ADR**: —
+- **Substitui**: —
+
+### D-034 — Confirmação ao solicitante em dois e-mails
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-02 pede a confirmação da abertura com protocolo, categoria, prioridade e prazo de solução. Quando o chamado vai à revisão (§2.2), esses dados só saem depois da resposta da triagem. O plano da F1-03 previa a pergunta.
+- **Opções consideradas**: 1) Dois e-mails, com o protocolo na abertura e a confirmação completa depois da revisão — o solicitante tem o protocolo na hora, com um e-mail a mais. 2) Um e-mail só, depois da revisão — quem usa o formulário fica sem protocolo até a triagem responder. 3) Um e-mail na abertura, com a classificação do modelo marcada como provisória — ela pode mudar e expõe a sugestão do modelo, como `seguranca`.
+- **Decisão**: Opção 1. Quando o chamado vai à revisão, o solicitante recebe na abertura o protocolo e o aviso de que o chamado está em triagem e, depois da revisão, a confirmação do RF-02. Sem revisão, recebe só a confirmação do RF-02. O primeiro e-mail não traz nada da sugestão do modelo.
+- **Consequências**: + o solicitante tem o protocolo logo, e a confirmação completa só traz dados definitivos / − dois e-mails nos chamados que passam pela revisão.
+- **Y-statement**: No contexto de uma confirmação que deve trazer categoria, prioridade e prazo, diante de esses dados só existirem depois da revisão, decidimos mandar o protocolo na abertura e a confirmação completa depois da revisão para que o solicitante tenha o protocolo na hora sem receber dados provisórios, aceitando dois e-mails nesses chamados.
+- **Documentos afetados**: requisitos.md RF-02
+- **ADR**: —
+- **Substitui**: —
+
+### D-035 — Prazos contados desde a abertura
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Os documentos não diziam se os prazos de um chamado que passa pela revisão contam desde a abertura ou desde o fim da revisão. O plano da F1-03 previa a pergunta.
+- **Opções consideradas**: 1) Desde a abertura — mede a espera do solicitante, como no ITIL, e o tempo da triagem consome o prazo. 2) Desde o fim da revisão — a equipe recebe o prazo inteiro, e o tempo da triagem não aparece em nenhum prazo.
+- **Decisão**: Opção 1. Os dois prazos partem de `chamados.aberto_em`, com ou sem revisão.
+- **Consequências**: + um ponto de partida único, e a demora da triagem aparece nos prazos e nos avisos da F1-04 / − uma revisão demorada encurta o tempo da equipe, e um chamado pode chegar à fila perto do vencimento.
+- **Y-statement**: No contexto de chamados que esperam a revisão antes de chegar à fila, diante da escolha do momento em que o prazo começa, decidimos contar os prazos desde a abertura para medir a espera do solicitante, aceitando que a demora da triagem consuma o prazo da equipe.
+- **Documentos afetados**: requisitos.md §4
+- **ADR**: —
+- **Substitui**: —
+
+### D-036 — Feriados quando a BrasilAPI não responde
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Os feriados nacionais vêm da BrasilAPI e ficam em `feriados` (D-009). Os documentos não diziam o que fazer quando ela não responde. O plano da F1-03 previa a pergunta.
+- **Opções consideradas**: 1) Seguir sem os feriados que faltam e tentar de novo no próximo chamado — o chamado não para, mas o prazo pode sair mais curto. 2) Falhar a execução — o aviso vai ao `avisar-erro` (F1-05), mas o chamado fica parado em `aberto`, sem encaminhamento nem confirmação.
+- **Decisão**: Opção 1. A cada chamado, o `abrir-chamado` confere se `feriados` tem o ano corrente e o seguinte e busca na BrasilAPI só os anos que faltam. Se a busca falhar, o fluxo segue. O evento `encaminhado` registra em `feriados_faltando` os anos do prazo que não estavam na tabela. As novas tentativas automáticas (Retry On Fail) ficam para a F1-05.
+- **Consequências**: + uma falha da BrasilAPI não segura nenhum chamado, e o chamado seguinte completa a tabela / − um prazo calculado sem os feriados pode vencer antes do devido e não é recalculado depois.
+- **Y-statement**: No contexto de feriados buscados numa API externa, diante do risco de a API não responder na abertura de um chamado, decidimos seguir sem os feriados que faltam, registrar a falta no evento e tentar de novo no chamado seguinte para que nenhum chamado fique parado, aceitando um prazo eventualmente mais curto.
+- **Documentos afetados**: requisitos.md §5 (`feriados`)
+- **ADR**: —
+- **Substitui**: —
+
+### D-037 — Falha da classificação e tipo na revisão
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Uma resposta cortada do modelo, ou uma falha na chamada ao Ollama, vira erro de execução no `classificar-chamado` (D-019), e a F1-03 tinha de tratar o chamado cuja classificação falhou. Além disso, o formulário de revisão da §2 só tinha categoria, impacto e urgência: sem a sugestão do modelo, o tipo ficaria vazio.
+- **Opções consideradas**: 1) Mandar à revisão sem sugestão e pôr o tipo no formulário — o chamado sai sempre completo, mas muda a §2 e a §2.2. 2) Mandar à revisão sem sugestão e sem o tipo — requisitos.md não muda, e o tipo fica vazio quando o modelo falha. 3) Deixar a execução falhar — o chamado fica em `aberto` até alguém agir, e o aviso só chega na F1-05.
+- **Decisão**: Opção 1. O nó que chama o `classificar-chamado` segue pela saída de erro, e o chamado vai à revisão sem sugestão, com o motivo "a classificação falhou". O formulário de revisão pede categoria, tipo, impacto e urgência, já marcados com a sugestão do modelo quando ela existe. A execução com erro do `classificar-chamado` fica guardada por até 7 dias, como as outras (D-006).
+- **Consequências**: + nenhum chamado fica parado por uma falha do modelo, e todo chamado encaminhado tem os quatro campos / − a execução do `abrir-chamado` termina com sucesso mesmo quando o modelo falha, então o aviso de erro da F1-05 precisa sair da execução do próprio `classificar-chamado`.
+- **Y-statement**: No contexto de uma classificação que pode falhar por erro do modelo, diante do risco de o chamado ficar parado ou sair incompleto, decidimos mandá-lo à revisão sem sugestão e pedir também o tipo no formulário para que todo chamado chegue à fila completo, aceitando que o aviso de erro dependa da execução do subfluxo.
+- **Documentos afetados**: requisitos.md §2 (linha do `revisar-chamado`) e §2.2
+- **ADR**: —
+- **Substitui**: —
+
+### D-038 — `nao_e_chamado` sem aviso de fila
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O D-014 mandou `nao_e_chamado` à equipe `Triagem` e deixou para a F1-03 decidir se o aviso de fila (RF-06) é mandado, já que essa categoria sempre passa pela revisão da própria triagem (RN-05).
+- **Opções consideradas**: 1) Sem o aviso — o chamado fica `encaminhado` à `Triagem`, com prazo, e só o solicitante recebe a confirmação. 2) Com o aviso — a regra fica igual para todas as categorias, e a triagem recebe um e-mail sobre o chamado que acabou de revisar.
+- **Decisão**: Opção 1. Depois da revisão, um `nao_e_chamado` é encaminhado à `Triagem` sem o aviso de fila, e o solicitante recebe a confirmação normal (D-034).
+- **Consequências**: + a triagem não recebe um aviso sobre o que ela mesma acabou de decidir / − o RF-06 ganha uma exceção.
+- **Y-statement**: No contexto de uma categoria cuja fila é a própria equipe que a revisa, diante de um aviso de fila redundante, decidimos não mandar o aviso de `nao_e_chamado` para não repetir à triagem o que ela acabou de decidir, aceitando uma exceção no RF-06.
+- **Documentos afetados**: requisitos.md RF-06
+- **ADR**: —
+- **Substitui**: —
+
+### D-039 — Remetente dos e-mails
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Os fluxos mandam a revisão, o aviso à fila e a confirmação ao solicitante, mas nenhum documento definia o remetente.
+- **Opções consideradas**: 1) `chamados@empresa.test` — não se confunde com as caixas das equipes. 2) `triagem@empresa.test` — reaproveita a caixa da triagem, mas a resposta do solicitante cairia lá. 3) `nao-responda@empresa.test` — deixa claro que ninguém lê as respostas, mas o solicitante não tem a quem responder.
+- **Decisão**: Opção 1, com o nome "Central de chamados", no domínio reservado do D-014. O endereço fica nos nós de e-mail dos fluxos.
+- **Consequências**: + o remetente não se confunde com nenhuma equipe / − mudar o endereço exige editar cada nó de e-mail.
+- **Y-statement**: No contexto de e-mails sem remetente definido, diante do risco de confundir a central com a caixa de uma equipe, decidimos usar `chamados@empresa.test` para separar o remetente das filas, aceitando o endereço repetido nos nós de e-mail.
+- **Documentos afetados**: `workflows/abrir-chamado.json` · `workflows/revisar-chamado.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-040 — Resposta do formulário pelo nó de resposta
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Na verificação da F1-03, o formulário de abertura deu erro 500. O n8n 3.5.7 recusa abrir um Form Trigger da versão 2.2 em diante quando há um nó Respond to Webhook depois dele, e no `abrir-chamado` os nós que respondem 201 e 400 ao webhook (D-031) ficam depois do ponto em que os dois canais se juntam. Na versão 2.1, o Form Trigger responde pelos mesmos nós, e a página do formulário mostra o texto que eles mandam. O D-032 partia de que o formulário respondia "recebido" antes de o fluxo rodar.
+- **Opções consideradas**: 1) Form Trigger 2.1, respondendo pelos nós de resposta, com o protocolo ou o motivo da recusa na tela e sem o e-mail de recusa — o solicitante vê o resultado na hora, mas o nó fica numa versão mais antiga, que devolve os campos pelo rótulo. 2) O mesmo, mantendo o e-mail de recusa — o motivo aparece na tela e se repete por e-mail. 3) Manter o Form Trigger 2.5 e dar ao webhook cópias próprias de "Validar", "Remover segredos" e "Gravar chamado" até a resposta — o D-032 não muda, mas três nós ficam duplicados no mesmo fluxo.
+- **Decisão**: Opção 1. O Form Trigger fica na versão 2.1, e os dois canais respondem pelos mesmos nós. As regras de validação do D-032 continuam valendo: os cinco campos são obrigatórios e não podem ficar vazios, o e-mail precisa ter um formato válido, o título tem até 200 caracteres e a descrição, até 5000. Depois de gravar, o webhook recebe 201 com `{"protocolo": "…", "situacao": "aberto"}` (D-031), e o formulário mostra o protocolo. Na recusa, o webhook recebe 400 com `{"erros": […]}`, e o formulário mostra os motivos; nada é gravado e nenhum e-mail é mandado. As mensagens de erro não repetem o texto do chamado.
+- **Consequências**: + quem usa o formulário vê o protocolo ou o motivo da recusa na hora, e os dois canais passam pelos mesmos nós / − o formulário espera a gravação antes de responder, menos de um segundo; o Form Trigger fica na versão 2.1, que devolve os campos pelo rótulo ("Nome", "E-mail"), e o nó "Do formulário" os traduz para os nomes do banco.
+- **Y-statement**: No contexto de um formulário e de um webhook que se juntam antes de responder, diante de o n8n recusar o nó de resposta depois de um Form Trigger recente, decidimos usar o Form Trigger 2.1, que responde pelos mesmos nós, para mostrar ao solicitante o protocolo ou o motivo da recusa na hora, aceitando uma versão mais antiga do nó.
+- **Documentos afetados**: `workflows/abrir-chamado.json`
+- **ADR**: —
+- **Substitui**: D-032

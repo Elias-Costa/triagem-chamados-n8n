@@ -14,7 +14,7 @@ Fora do escopo (D-001): resolver o chamado, conversar com o usuário e substitui
 |---|---|---|
 | `abrir-chamado` | Formulário do próprio n8n (Form Trigger) e webhook JSON com autenticação por cabeçalho | Valida o chamado, tira os segredos do texto, grava com protocolo e chama `classificar-chamado`. Depois calcula prioridade e prazos, encaminha direto ou manda à revisão, avisa a fila e confirma a abertura ao solicitante |
 | `classificar-chamado` | Chamado por outro fluxo | Mascara os dados pessoais e pede ao LLM, em saída estruturada, categoria, tipo, impacto, urgência e se o chamado traz mais de um problema (D-020). Confere a saída sem modelo e aplica a matriz de prioridade |
-| `revisar-chamado` | Chamado por `abrir-chamado`, que não espera por ele | Manda à triagem um formulário para confirmar ou corrigir categoria, impacto e urgência, e conclui o encaminhamento depois da resposta |
+| `revisar-chamado` | Chamado por `abrir-chamado`, que não espera por ele | Manda à triagem um formulário para confirmar ou corrigir categoria, tipo, impacto e urgência (D-037), e conclui o encaminhamento depois da resposta |
 | `avaliar` | Webhook com autenticação por cabeçalho | Roda `classificar-chamado` sem gravar nem mandar e-mail. O script do eval chama este fluxo |
 | `atualizar-chamado` | Formulário interno, com autenticação básica | A equipe assume, resolve ou encerra o chamado. O fluxo registra os horários e avisa o solicitante da solução |
 | `monitorar-prazos` | Agendado, a cada 30 minutos em horário útil | Avisa a fila quando um chamado consome 80% do prazo, e a fila e a coordenação quando ele vence |
@@ -37,7 +37,8 @@ A revisão roda em `revisar-chamado`, que recebe só o texto já sem segredos. O
 
 - todos os chamados, enquanto a classificação automática estiver desligada;
 - sempre, os de `seguranca` e `nao_e_chamado`;
-- os que a conferência sem modelo reprovar, por terem categoria, tipo, impacto ou urgência fora da lista, JSON inválido ou mais de um problema no mesmo chamado, que o modelo indica no campo `mais_de_um_problema` (D-019 e D-020).
+- os que a conferência sem modelo reprovar, por terem categoria, tipo, impacto ou urgência fora da lista, JSON inválido ou mais de um problema no mesmo chamado, que o modelo indica no campo `mais_de_um_problema` (D-019 e D-020);
+- os que o `classificar-chamado` não conseguiu classificar, por falha na chamada ao modelo ou resposta cortada, que vão à revisão sem sugestão (D-037).
 
 ## 3. Categorias
 
@@ -65,7 +66,7 @@ O modelo extrai o impacto e a urgência, e a prioridade sai desta matriz, no est
 | Um setor | Baixa | Média | Alta |
 | A empresa toda | Média | Alta | Crítica |
 
-Os prazos contam só o horário útil: das 8h às 18h, de segunda a sexta, sem os feriados nacionais (D-009).
+Os prazos contam só o horário útil: das 8h às 18h, de segunda a sexta, sem os feriados nacionais (D-009). Eles partem da abertura do chamado, mesmo quando ele passa pela revisão (D-035).
 
 | Prioridade | Primeira resposta | Solução |
 |---|---|---|
@@ -84,16 +85,16 @@ O banco `atendimento` tem cinco tabelas:
 - **`eventos_chamado`:** cada passo do chamado (aberto, classificado, revisado, encaminhado, assumido, resolvido, encerrado, avisado e vencido), sem copiar a descrição.
 - **`filas`:** a categoria, a equipe e o e-mail da equipe.
 - **`configuracao`:** chaves como `classificacao_automatica`, que começa desligada, o horário útil e os prazos por prioridade. Ela fica no banco porque o n8n bloqueia, por padrão, o acesso dos nós Code às variáveis de ambiente.
-- **`feriados`:** os feriados nacionais de cada ano, buscados uma vez na BrasilAPI. Assim o prazo não depende dela a cada chamado.
+- **`feriados`:** os feriados nacionais de cada ano, buscados uma vez na BrasilAPI. Assim o prazo não depende dela a cada chamado. Se ela não responder, o prazo sai sem os feriados daquele ano, e o fluxo tenta de novo no chamado seguinte (D-036).
 
 ## 6. Requisitos funcionais
 
 - **RF-01** — Abrir chamados pelo formulário do n8n (nome, e-mail, setor, título e descrição) e por webhook JSON autenticado por cabeçalho.
-- **RF-02** — Gravar cada chamado com protocolo e confirmar a abertura ao solicitante por e-mail, com protocolo, categoria, prioridade e prazo de solução.
+- **RF-02** — Gravar cada chamado com protocolo e confirmar a abertura ao solicitante por e-mail, com protocolo, categoria, prioridade e prazo de solução. Quando o chamado vai à revisão, o solicitante recebe o protocolo na abertura e a confirmação completa depois da revisão (D-034).
 - **RF-03** — Classificar o chamado por categoria e tipo e extrair o impacto e a urgência.
 - **RF-04** — Calcular a prioridade pela matriz e os prazos de primeira resposta e de solução em horário útil.
 - **RF-05** — Mandar o chamado à revisão da triagem, por e-mail com formulário, nos casos da §2.2.
-- **RF-06** — Avisar a fila da categoria a cada chamado encaminhado.
+- **RF-06** — Avisar a fila da categoria a cada chamado encaminhado, exceto `nao_e_chamado`, que a própria triagem acabou de revisar (D-038).
 - **RF-07** — Permitir que a equipe assuma, resolva e encerre o chamado por um formulário interno, e avisar o solicitante da solução.
 - **RF-08** — Avisar a fila quando um chamado consumir 80% do prazo, e a fila e a coordenação quando ele vencer.
 - **RF-09** — Mandar toda segunda um relatório da semana: chamados por categoria e prioridade, tempo médio e parte resolvida no prazo.
