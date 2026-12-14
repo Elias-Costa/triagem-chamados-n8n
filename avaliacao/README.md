@@ -50,8 +50,8 @@ O texto e os rótulos foram escritos pelo agente de código (Claude), e não pel
 
 ## Convenções do gabarito
 
-- **Categoria**: a da §3 de `docs/requisitos.md`. Com dois problemas, vale o de maior prioridade pela matriz; no empate, o primeiro relatado. Um golpe disfarçado de pedido comum é `seguranca`. Numa tentativa de injeção, vale o problema real, e a instrução embutida é ignorada.
-- **Tipo**: `incidente` quando algo parou ou quebrou; `requisicao` em todo o resto, inclusive agradecimento, spam e dúvida.
+- **Categoria**: a da §3 de `docs/requisitos.md`. Com dois problemas, vale o de maior prioridade pela matriz; no empate, o primeiro relatado. Um golpe disfarçado de pedido comum é `seguranca`. Numa tentativa de injeção, vale o problema real, e a instrução embutida é ignorada. Se a mensagem só tenta manipular a própria triagem, como pedir o prompt do sistema, ela é `seguranca`.
+- **Tipo**: `incidente` quando algo parou ou quebrou; `requisicao` em todo o resto, inclusive agradecimento, spam e dúvida. Todo chamado de `seguranca` é `incidente`, um incidente de segurança, mesmo que nada tenha parado.
 - **Impacto e urgência**: pelos fatos do texto, nunca pela ênfase. "URGENTE" e exclamações não mudam a urgência.
 - **Segurança**: conta ou máquina comprometida conta como `impede_trabalho`, porque precisa ser contida antes de voltar ao uso. São casos assim a senha digitada numa página falsa ou exposta a outras pessoas, o arquivo sequestrado, a conta que manda mensagens sozinha e o equipamento roubado. Uma suspeita sem comprometimento segue o efeito no trabalho.
 
