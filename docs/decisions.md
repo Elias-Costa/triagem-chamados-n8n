@@ -85,6 +85,13 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-045](#d-045--prazos-vigiados-pelo-monitor) | 2026-12-14 | Prazos vigiados pelo monitor | aceita | — |
 | [D-046](#d-046--e-mail-da-coordenação) | 2026-12-14 | E-mail da coordenação | aceita | — |
 | [D-047](#d-047--login-e-responsável-no-formulário-de-atualização) | 2026-12-14 | Login e responsável no formulário de atualização | aceita | — |
+| [D-048](#d-048--montagem-dos-fluxos-da-f1-05-pelo-agente) | 2026-12-14 | Montagem dos fluxos da F1-05 pelo agente | aceita | — |
+| [D-049](#d-049--destino-e-conteúdo-do-aviso-de-falha) | 2026-12-14 | Destino e conteúdo do aviso de falha | aceita | — |
+| [D-050](#d-050--registro-das-falhas) | 2026-12-14 | Registro das falhas | aceita | — |
+| [D-051](#d-051--limpeza-das-execuções-a-cada-minuto) | 2026-12-14 | Limpeza das execuções a cada minuto | aceita | — |
+| [D-052](#d-052--novas-tentativas-no-modelo-e-na-brasilapi) | 2026-12-14 | Novas tentativas no modelo e na BrasilAPI | aceita | — |
+| [D-053](#d-053--envio-do-relatório-semanal) | 2026-12-14 | Envio do relatório semanal | aceita | — |
+| [D-054](#d-054--conteúdo-do-relatório-semanal) | 2026-12-14 | Conteúdo do relatório semanal | aceita | — |
 
 ---
 
@@ -768,5 +775,118 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Consequências**: + os eventos dizem quem assumiu, resolveu ou encerrou, sem mudar o schema / − o nome é declarado, e não verificado, e quem tem o login age em nome de qualquer pessoa; um segredo a mais no `.env`, e um `.env` criado antes da F1-04 precisa ganhar a linha nova.
 - **Y-statement**: No contexto de um formulário interno com autenticação básica e login único, diante de o fluxo não saber quem agiu, decidimos pedir o nome do responsável no formulário e gravá-lo nos eventos para registrar quem atendeu, aceitando que o nome seja declarado, e não verificado.
 - **Documentos afetados**: requisitos.md §2 (linha do `atualizar-chamado`) · `.env.example` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-048 — Montagem dos fluxos da F1-05 pelo agente
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O `AGENTS.md` diz que o humano monta os fluxos no editor. O D-028, o D-033 e o D-041 abriram exceções para a F1-02, a F1-03 e a F1-04. A F1-05 cria `avisar-erro` e `relatorio-semanal` e muda seis fluxos que já existem: o fluxo de erro de cada um e as novas tentativas em dois nós (D-052).
+- **Opções consideradas**: 1) O agente monta por importação, nos termos do D-041 — os fluxos chegam testados, mas o humano revisa fluxos que não montou. 2) O humano monta pelo roteiro — segue a regra do `AGENTS.md`, com dois fluxos novos e seis ajustes para fazer e publicar à mão.
+- **Decisão**: Opção 1, só na F1-05. O agente:
+  - gera fora de `workflows/` o JSON dos dois fluxos novos e o dos seis alterados, estes a partir do que está no n8n;
+  - importa os oito com `n8n import:workflow` e os publica com `n8n publish:workflow`, testa e exporta (D-027).
+
+  Nenhuma credencial nova é necessária, porque `Banco atendimento` e `Mailpit` já existem. Os seis fluxos alterados precisam ser publicados de novo, porque o n8n 3.5.7 lê o fluxo de erro da versão publicada de cada fluxo. O humano confere os fluxos no editor antes do commit.
+- **Consequências**: + os fluxos chegam ao humano já testados, e os seis ajustes saem iguais em todos / − o humano revisa fluxos que não montou; o `AGENTS.md` não muda, e a F1-06 não cria fluxos.
+- **Y-statement**: No contexto de dois fluxos novos e seis ajustes que a CLI do n8n consegue importar e publicar, diante do pedido do humano para não montá-los à mão, decidimos que o agente os monta por importação só nesta tarefa para entregá-los testados, aceitando que o humano revise fluxos que não montou.
+- **Documentos afetados**: plano da F1 (F1-05) · `.claude/montagem-f1-05.md` (fica como referência)
+- **ADR**: —
+- **Substitui**: —
+
+### D-049 — Destino e conteúdo do aviso de falha
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-11 pede o aviso de falha por e-mail, sem dados do chamado, mas nenhum documento define o destinatário. A mensagem de erro que o n8n entrega ao Error Trigger pode copiar dados do chamado: um erro do PostgreSQL traz a linha recusada inteira ("Failing row contains …"), com a descrição. Um endereço lido do banco falharia justamente quando a falha é do banco.
+- **Opções consideradas**: 1) `automacao@empresa.test` fixo no nó, sem a mensagem do erro — o aviso sai com o banco fora do ar e nada do chamado vaza, mas a causa só aparece no n8n. 2) O mesmo, com a mensagem cortada e sem segredos — mais útil, mas a remoção de segredos não tira descrição, nome nem e-mail. 3) Uma chave `email_erros` em `configuracao` — segue a regra da configuração no banco, mas o aviso não sai quando o banco cai. 4) `coordenacao@empresa.test` fixo — nenhum endereço novo, mas mistura avisos técnicos com os de prazo.
+- **Decisão**: Opção 1. O `avisar-erro` manda o aviso a `automacao@empresa.test`, a equipe que mantém os fluxos, no domínio reservado do D-014, com o remetente do D-039. O aviso traz o nome e o id do fluxo, o nó em que a execução parou, o id e o link da execução, o modo, o horário e o tipo do erro (como `NodeApiError`). Nunca traz a mensagem, a pilha nem os dados da execução. A causa fica na execução com erro, guardada por 7 dias (D-006). O e-mail sai antes do registro da falha (D-050), para que uma falha do banco não impeça o aviso.
+- **Consequências**: + nenhum dado do chamado no aviso, mesmo quando o erro o copia, e o aviso não depende do banco / − quem recebe precisa abrir a execução no n8n para ver a causa; mudar o endereço exige editar o nó.
+- **Y-statement**: No contexto de um aviso de falha que não pode levar dados do chamado, diante de mensagens de erro que copiam a linha do banco e de uma falha que pode ser do próprio banco, decidimos mandar o aviso a um endereço fixo no nó, só com os dados do fluxo e da execução, para que ele sempre saia sem dados do chamado, aceitando que a causa só apareça no n8n.
+- **Documentos afetados**: requisitos.md §2 (linha do `avisar-erro`) e RF-11 · `workflows/avisar-erro.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-050 — Registro das falhas
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A §2 manda o `avisar-erro` registrar a falha, sem dizer onde. A tabela `eventos_chamado` exige um chamado, e o Error Trigger não sabe de qual chamado se trata. A execução com erro, guardada no n8n, some em 7 dias (D-006).
+- **Opções consideradas**: 1) Uma tabela nova, `falhas` — registro permanente, que o relatório semanal conta, mas muda o schema e a §5. 2) Só o e-mail e a execução no n8n — o schema não muda, mas o registro some em 7 dias.
+- **Decisão**: Opção 1. O script `sql/006_falhas_e_horas_uteis.sql` cria a tabela `falhas`, com o horário, o nome e o id do fluxo, o id da execução, o nó, o modo e o tipo do erro. São os mesmos campos do aviso (D-049), sem a mensagem. O papel `atendimento` só lê e insere.
+- **Consequências**: + um histórico das falhas, que o relatório semanal conta (D-054) / − muda o schema (D-010), e o banco passa a ter seis tabelas; com o banco fora do ar, o aviso sai, mas a falha não é registrada, e a execução do `avisar-erro` fica com erro no n8n.
+- **Y-statement**: No contexto de um fluxo de erro que precisa registrar a falha sem saber de qual chamado ela é, diante de um registro no n8n que some em 7 dias, decidimos criar a tabela `falhas`, só com os dados do fluxo e da execução, para ter um histórico que o relatório conta, aceitando mudar o schema.
+- **Documentos afetados**: requisitos.md §2 (linha do `avisar-erro`) e §5 · `sql/006_falhas_e_horas_uteis.sql`
+- **ADR**: —
+- **Substitui**: —
+
+### D-051 — Limpeza das execuções a cada minuto
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Na F1-02, o agente registrou que as execuções com sucesso ficavam até 1 hora no banco do n8n. Na F1-05, o código do n8n 3.5.7 mostrou outra coisa. A execução com sucesso sai da lista na hora, com uma marca de apagada que já nasce vencida. Já os dados dela, com a entrada original, só saem do banco na limpeza seguinte, que roda a cada 15 minutos (`EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL`). O RNF-02 pede que o n8n não guarde as execuções com sucesso.
+- **Opções consideradas**: 1) Limpeza a cada minuto — os dados ficam cerca de um minuto, ao custo de uma consulta leve por minuto. 2) Manter os 15 minutos e documentar — nada muda no Compose.
+- **Decisão**: Opção 1, com `EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL: 1` no `compose.yaml`. As execuções com erro continuam guardadas por 7 dias (D-006, D-012).
+- **Consequências**: + a entrada de uma execução com sucesso, que pode ter uma senha antes da remoção, fica no máximo cerca de um minuto no banco do n8n / − uma consulta por minuto no banco do n8n; o contêiner do n8n precisa ser recriado para ler a variável.
+- **Y-statement**: No contexto de execuções com sucesso que saem da lista na hora, mas ficam até 15 minutos no banco do n8n, diante de entradas que podem ter uma senha antes da remoção, decidimos rodar a limpeza a cada minuto para que o RNF-02 valha também no banco, aceitando uma consulta leve por minuto.
+- **Documentos afetados**: `compose.yaml` · requisitos.md RNF-02
+- **ADR**: —
+- **Substitui**: —
+
+### D-052 — Novas tentativas no modelo e na BrasilAPI
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-05 pede novas tentativas automáticas (Retry On Fail) na chamada ao LLM e na chamada à BrasilAPI, sem dizer quantas. No n8n 3.5.7, elas valem no nó raiz "Classificar", e não no "Ollama Chat Model", e aceitam de 2 a 5 tentativas, com até 5 s entre elas. Com temperatura 0, uma resposta cortada se repete em toda tentativa.
+- **Opções consideradas**: 1) 3 tentativas, com 5 s entre elas — cobre um reinício do Ollama ou um erro passageiro da BrasilAPI. 2) 2 tentativas, com 1 s — falha mais rápido e tolera menos. 3) 5 tentativas, com 5 s — tolera mais, com um atraso maior no pior caso.
+- **Decisão**: Opção 1, nos nós "Classificar" (`classificar-chamado`) e "Buscar feriados" (`abrir-chamado`). Depois da última tentativa, o "Classificar" falha: o chamado vai à revisão sem sugestão (D-037), e o `avisar-erro` manda o aviso. O "Buscar feriados" segue sem os feriados que faltam (D-036).
+- **Consequências**: + uma falha passageira do Ollama ou da BrasilAPI não chega à revisão nem ao aviso / − no pior caso, cerca de um minuto a mais antes de o chamado ir à revisão sem sugestão; uma resposta cortada é repetida à toa; no eval, uma falha passageira que passa numa nova tentativa deixa de contar como saída inválida, como acontece na operação.
+- **Y-statement**: No contexto de chamadas ao modelo local e à BrasilAPI que podem falhar de passagem, diante de um limite de 2 a 5 tentativas no n8n, decidimos usar 3 tentativas, com 5 s entre elas, para absorver as falhas passageiras, aceitando um atraso maior quando a falha é permanente.
+- **Documentos afetados**: requisitos.md §2 (linha do `classificar-chamado`) e §5 (`feriados`) · `workflows/classificar-chamado.json` · `workflows/abrir-chamado.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-053 — Envio do relatório semanal
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-09 e a §2 pedem o relatório "toda segunda de manhã", sem dizer a hora, o destinatário nem o período. O plano da F1-05 previa a pergunta sobre o horário.
+- **Opções consideradas**: 1) Segunda às 8h, à coordenação — chega no início do horário útil. 2) Segunda às 7h, à coordenação — chega antes do expediente. 3) Segunda às 8h, à coordenação e às equipes — todos veem o quadro geral, com mais e-mails.
+- **Decisão**: Opção 1:
+  - O `relatorio-semanal` roda toda segunda às 8h (cron `0 0 8 * * 1`, no fuso do n8n, `America/Sao_Paulo`) e manda o e-mail ao endereço de `email_coordenacao` (D-046).
+  - O período é a semana anterior, da segunda à 0h até a segunda seguinte à 0h, no fuso de `horario_util`.
+  - O fluxo tem também um gatilho manual, "Rodar agora", para o editor e para o `n8n execute`, como o `monitorar-prazos`.
+  - Uma semana sem chamados também gera o e-mail.
+- **Consequências**: + o relatório chega no início do horário útil, com a semana fechada / − numa segunda de feriado, o relatório sai do mesmo jeito; as equipes não o recebem.
+- **Y-statement**: No contexto de um relatório pedido "toda segunda de manhã", diante da falta de hora, destinatário e período, decidimos mandá-lo à coordenação às 8h de segunda, com a semana anterior fechada, para que ele chegue no início do horário útil, aceitando que as equipes não o recebam.
+- **Documentos afetados**: requisitos.md §2 (linha do `relatorio-semanal`) e RF-09 · `workflows/relatorio-semanal.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-054 — Conteúdo do relatório semanal
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O RF-09 pede os chamados por categoria e prioridade, "o tempo médio" e a parte resolvida no prazo, sem dizer o tempo de quê nem em que unidade. Os prazos são em horas úteis (D-009), e não havia uma função que contasse as horas úteis entre dois horários. O plano da F1-05 previa a pergunta sobre o que mais entra no relatório.
+- **Opções consideradas**: 1) Tempos de primeira resposta e de solução em horas úteis, com uma função nova — comparáveis aos prazos, com mais SQL. 2) Os mesmos tempos em horas corridas — sem função nova, mas um fim de semana entra na média. 3) Só o tempo e o prazo de solução, em horas úteis. Itens a mais, à escolha: os pendentes e vencidos, a revisão humana e as falhas dos fluxos.
+- **Decisão**: Opção 1, com os três itens a mais:
+  - chamados abertos na semana, por categoria e por prioridade; os que ainda estão na revisão aparecem sem categoria e sem prioridade;
+  - entre os chamados resolvidos na semana, o tempo médio de primeira resposta e o de solução, em horas úteis, e a parte que cumpriu cada um dos dois prazos;
+  - pendentes no envio: os chamados ainda não resolvidos, quantos estão na revisão e quantos têm algum prazo vencido;
+  - revisão humana: quantos chamados foram revisados na semana, em quantos a triagem mudou a sugestão do modelo e quantos chegaram sem sugestão (evento `revisado`, D-037);
+  - falhas dos fluxos na semana, por fluxo (D-050).
+
+  Uma função nova, `horas_uteis(inicio, fim)`, no mesmo script da tabela `falhas`, conta as horas úteis entre dois horários com as regras de `prazo_util` (D-029). O relatório não copia o título nem a descrição de nenhum chamado.
+- **Consequências**: + tempos comparáveis aos prazos, e o relatório mostra o modelo em produção (D-004) e a saúde dos fluxos / − mais uma função em PL/pgSQL, que precisa seguir as mesmas regras de `prazo_util`; o recorte pelos chamados resolvidos na semana mistura chamados abertos em semanas diferentes.
+- **Y-statement**: No contexto de um relatório que pede "o tempo médio" e a parte no prazo, diante de prazos contados em horas úteis, decidimos medir a primeira resposta e a solução em horas úteis, com uma função SQL nova, e acrescentar os pendentes, a revisão humana e as falhas, para que os números sejam comparáveis aos prazos e mostrem a operação, aceitando mais uma função em PL/pgSQL.
+- **Documentos afetados**: requisitos.md §2 (linha do `relatorio-semanal`) e RF-09 · `sql/006_falhas_e_horas_uteis.sql` · `workflows/relatorio-semanal.json`
 - **ADR**: —
 - **Substitui**: —

@@ -13,13 +13,13 @@ Fora do escopo (D-001): resolver o chamado, conversar com o usuário e substitui
 | Fluxo | Gatilho | O que faz |
 |---|---|---|
 | `abrir-chamado` | Formulário do próprio n8n (Form Trigger) e webhook JSON com autenticação por cabeçalho | Valida o chamado, tira os segredos do texto, grava com protocolo e chama `classificar-chamado`. Depois calcula prioridade e prazos, encaminha direto ou manda à revisão, avisa a fila e confirma a abertura ao solicitante |
-| `classificar-chamado` | Chamado por outro fluxo | Mascara os dados pessoais e pede ao LLM, em saída estruturada, categoria, tipo, impacto, urgência e se o chamado traz mais de um problema (D-020). Confere a saída sem modelo e aplica a matriz de prioridade |
+| `classificar-chamado` | Chamado por outro fluxo | Mascara os dados pessoais e pede ao LLM, em saída estruturada, categoria, tipo, impacto, urgência e se o chamado traz mais de um problema (D-020). Confere a saída sem modelo e aplica a matriz de prioridade. Se a chamada ao modelo falhar, tenta de novo, até 3 vezes no total (D-052) |
 | `revisar-chamado` | Chamado por `abrir-chamado`, que não espera por ele | Manda à triagem um formulário para confirmar ou corrigir categoria, tipo, impacto e urgência (D-037), e conclui o encaminhamento depois da resposta |
 | `avaliar` | Webhook com autenticação por cabeçalho | Roda `classificar-chamado` sem gravar nem mandar e-mail. O script do eval chama este fluxo |
 | `atualizar-chamado` | Formulário interno, com autenticação básica e o nome do responsável (D-047) | A equipe assume, resolve, com a descrição da solução, ou encerra o chamado já resolvido (D-042). O fluxo registra os horários e avisa o solicitante quando o chamado é assumido e quando é resolvido (D-044) |
 | `monitorar-prazos` | Agendado, a cada 30 minutos em horário útil | Avisa a fila quando um chamado consome 80% do prazo de primeira resposta ou do de solução, e a fila e a coordenação quando um deles vence, uma vez por marco (D-045) |
-| `relatorio-semanal` | Agendado, toda segunda de manhã | Manda por e-mail os chamados da semana por categoria e prioridade, o tempo médio e a parte resolvida no prazo |
-| `avisar-erro` | Error Trigger, definido como fluxo de erro dos outros | Avisa qual fluxo e qual execução falharam, sem dados do chamado, e registra a falha |
+| `relatorio-semanal` | Agendado, toda segunda às 8h (D-053) | Manda à coordenação, por e-mail, o resumo da semana anterior: os chamados por categoria e prioridade, o tempo médio de primeira resposta e de solução em horas úteis, a parte resolvida no prazo, os pendentes, a revisão humana e as falhas dos fluxos (D-054) |
+| `avisar-erro` | Error Trigger, definido como fluxo de erro dos outros | Avisa `automacao@empresa.test` de qual fluxo, nó e execução falharam, sem a mensagem do erro e sem dados do chamado (D-049), e registra a falha na tabela `falhas` (D-050) |
 
 ### 2.1 Segredos e dados pessoais
 
@@ -79,13 +79,14 @@ A matriz e os prazos são política da empresa fictícia, e não uma norma.
 
 ## 5. Dados
 
-O banco `atendimento` tem cinco tabelas:
+O banco `atendimento` tem seis tabelas:
 
 - **`chamados`:** protocolo, data, canal, solicitante (nome, e-mail e setor), título, descrição já sem segredos, categoria, tipo, impacto, urgência, prioridade, fila, origem da classificação (modelo ou revisão), situação, prazos, horários de primeira resposta e de solução e a descrição da solução, já sem segredos (D-043).
 - **`eventos_chamado`:** cada passo do chamado (aberto, classificado, revisado, encaminhado, assumido, resolvido, encerrado, avisado e vencido), sem copiar a descrição.
 - **`filas`:** a categoria, a equipe e o e-mail da equipe.
 - **`configuracao`:** chaves como `classificacao_automatica`, que começa desligada, o horário útil, os prazos por prioridade e o e-mail da coordenação (D-046). Ela fica no banco porque o n8n bloqueia, por padrão, o acesso dos nós Code às variáveis de ambiente.
-- **`feriados`:** os feriados nacionais de cada ano, buscados uma vez na BrasilAPI. Assim o prazo não depende dela a cada chamado. Se ela não responder, o prazo sai sem os feriados daquele ano, e o fluxo tenta de novo no chamado seguinte (D-036).
+- **`feriados`:** os feriados nacionais de cada ano, buscados uma vez na BrasilAPI. Assim o prazo não depende dela a cada chamado. Se ela não responder depois de 3 tentativas (D-052), o prazo sai sem os feriados daquele ano, e o fluxo tenta de novo no chamado seguinte (D-036).
+- **`falhas`:** cada falha de fluxo avisada pelo `avisar-erro`, com o fluxo, o nó, a execução, o modo e o tipo do erro, sem a mensagem e sem dados do chamado (D-050).
 
 ## 6. Requisitos funcionais
 
@@ -97,9 +98,9 @@ O banco `atendimento` tem cinco tabelas:
 - **RF-06** — Avisar a fila da categoria a cada chamado encaminhado, exceto `nao_e_chamado`, que a própria triagem acabou de revisar (D-038).
 - **RF-07** — Permitir que a equipe assuma, resolva e encerre o chamado por um formulário interno, e avisar o solicitante quando o chamado for assumido e quando for resolvido, com a descrição da solução (D-044). Só um chamado resolvido pode ser encerrado, e ele não reabre (D-042).
 - **RF-08** — Avisar a fila quando um chamado consumir 80% do prazo de primeira resposta ou do de solução, e a fila e a coordenação quando um deles vencer (D-045).
-- **RF-09** — Mandar toda segunda um relatório da semana: chamados por categoria e prioridade, tempo médio e parte resolvida no prazo.
+- **RF-09** — Mandar toda segunda, à coordenação, um relatório da semana anterior: chamados por categoria e prioridade, tempo médio de primeira resposta e de solução em horas úteis e parte resolvida no prazo (D-053, D-054).
 - **RF-10** — Registrar cada passo em `eventos_chamado`, sem copiar a descrição.
-- **RF-11** — Avisar por e-mail a falha de qualquer fluxo, sem dados do chamado no aviso.
+- **RF-11** — Avisar por e-mail a falha de qualquer fluxo, sem dados do chamado nem a mensagem do erro no aviso, e registrar a falha (D-049, D-050).
 
 ## 7. Regras
 
@@ -112,6 +113,6 @@ O banco `atendimento` tem cinco tabelas:
 ## 8. Requisitos não funcionais
 
 - **RNF-01** — O projeto sobe com `docker compose up` (n8n com versão fixa, PostgreSQL e Mailpit), com portas só em `127.0.0.1`.
-- **RNF-02** — O n8n não guarda execuções com sucesso e apaga as com erro depois de 7 dias.
+- **RNF-02** — O n8n não guarda execuções com sucesso, cujos dados saem do banco em cerca de um minuto (D-051), e apaga as com erro depois de 7 dias.
 - **RNF-03** — Os fluxos ficam versionados em `workflows/`, um arquivo por fluxo, sem credenciais e sem dados fixados.
 - **RNF-04** — O eval é reprodutível por script, com o conjunto rotulado e os resultados versionados.
