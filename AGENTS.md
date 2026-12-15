@@ -37,11 +37,13 @@ Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `ec
 | Parar, sem apagar dados | `docker compose down` |
 | Abrir o `psql` no banco da aplicação | `docker compose exec postgres psql -U atendimento -d atendimento` |
 | Aplicar um script novo de `sql/` a um volume existente (D-010) | `docker compose exec -T postgres psql -v ON_ERROR_STOP=1 -U postgres -f /docker-entrypoint-initdb.d/NNN_nome.sql` |
+| Preparar um n8n novo: cria as 6 credenciais com os segredos do `.env`, importa e publica os fluxos (D-055). Num n8n em uso, sobrescreve os fluxos e as credenciais de mesmo id | `scripts/preparar-n8n.sh` |
 | Exportar os fluxos para `workflows/` | `scripts/exportar-fluxos.sh` |
 | Importar os fluxos de `workflows/` | `scripts/importar-fluxos.sh` |
-| Instalar as dependências do eval | `npm ci` |
-| Rodar os testes do eval | `npm test` |
-| Checar os tipos do eval | `npm run typecheck` |
+| Conferir os fluxos exportados, como a CI faz: credenciais, dados fixados, segredos e as três cópias da remoção de segredos (D-059) | `npm run conferir-fluxos` |
+| Instalar as dependências do eval e da checagem | `npm ci` |
+| Rodar os testes do eval e da checagem | `npm test` |
+| Checar os tipos do eval e da checagem | `npm run typecheck` |
 | Rodar o eval contra o n8n local e gravar em `avaliacao/resultados/` | `npm run eval -- --modelo ministral-3:3b` |
 | Testar o eval com poucos chamados, sem gravar | `npm run eval -- --modelo ministral-3:3b --limite 5` |
 | Rodar o `monitorar-prazos` uma vez, sem esperar o horário (a porta 5679 já é do n8n em execução) | `docker compose exec -e N8N_RUNNERS_BROKER_PORT=5681 n8n n8n execute --id=MonitorPrazoF104` |
@@ -56,11 +58,12 @@ Os scripts de `sql/` só rodam com o volume do PostgreSQL vazio. `docker compose
 ```
 compose.yaml, .env.example   # F1-01: n8n, PostgreSQL e Mailpit
 sql/                         # F1-01: banco `atendimento` e tabelas
-scripts/                     # F1-01: exportar e importar os fluxos pela CLI do n8n
+scripts/                     # F1-01: exportar e importar os fluxos pela CLI do n8n; F1-06: preparar e conferir
 workflows/                   # fluxos exportados, um arquivo por fluxo
 avaliacao/                   # F1-02: conjunto rotulado, script do eval e resultados
 package.json, tsconfig.json  # F1-02: Node e TypeScript do eval (D-021)
-docs/{requisitos.md,decisions.md,adr/}
+.github/workflows/ci.yml     # F1-06: tipos, testes e checagem dos fluxos (D-059)
+docs/{requisitos.md,decisions.md,demonstracao.gif,adr/}
 ```
 
 Os arquivos de regra por área ficam em `.claude/rules/`, que é local e não versionado. As convenções que importam para quem lê o repositório estão nas seções abaixo.
