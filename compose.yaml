@@ -74,6 +74,9 @@ services:
       EXECUTIONS_DATA_SAVE_ON_ERROR: all
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: 168
+      # A execução com sucesso sai da lista na hora, mas os dados dela só saem
+      # do banco na limpeza seguinte. Limpeza a cada minuto, e não a cada 15 (D-051).
+      EXECUTIONS_DATA_PRUNE_HARD_DELETE_INTERVAL: 1
     volumes:
       - n8n_dados:/home/node/.n8n
     ports:
