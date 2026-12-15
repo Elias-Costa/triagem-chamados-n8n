@@ -442,14 +442,15 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": null,
   "meta": null,
   "nodeGroups": [],
-  "versionId": "8caf03d1-d873-4512-b578-def496691bb6",
-  "activeVersionId": "8caf03d1-d873-4512-b578-def496691bb6",
-  "versionCounter": 3,
+  "versionId": "301bcc4b-4470-44fa-a5f9-7eabc526383b",
+  "activeVersionId": "301bcc4b-4470-44fa-a5f9-7eabc526383b",
+  "versionCounter": 4,
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "tags": [],

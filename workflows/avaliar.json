@@ -124,14 +124,15 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": null,
   "meta": null,
   "nodeGroups": [],
-  "versionId": "50fe57e0-b88e-4585-8171-894cb3a2d96b",
-  "activeVersionId": "50fe57e0-b88e-4585-8171-894cb3a2d96b",
-  "versionCounter": 1,
+  "versionId": "4b5a91ec-fea4-4bdb-b6f5-a7790136cacb",
+  "activeVersionId": "4b5a91ec-fea4-4bdb-b6f5-a7790136cacb",
+  "versionCounter": 2,
   "triggerCount": 1,
   "sourceWorkflowId": null,
   "tags": [],

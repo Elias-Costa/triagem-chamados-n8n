@@ -76,7 +76,10 @@
             }
           ]
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "08bda4c1-c859-4c25-abe2-3ab9464abbd5",
@@ -166,14 +169,15 @@
   },
   "settings": {
     "executionOrder": "v1",
-    "callerPolicy": "workflowsFromSameOwner"
+    "callerPolicy": "workflowsFromSameOwner",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": null,
   "meta": null,
   "nodeGroups": [],
-  "versionId": "d0a1bf46-b2ff-4251-adea-f157d30b8e7a",
-  "activeVersionId": "d0a1bf46-b2ff-4251-adea-f157d30b8e7a",
-  "versionCounter": 1,
+  "versionId": "a292c407-5b7c-4e7d-8fec-f5c99111677d",
+  "activeVersionId": "a292c407-5b7c-4e7d-8fec-f5c99111677d",
+  "versionCounter": 2,
   "triggerCount": 0,
   "sourceWorkflowId": null,
   "tags": [],

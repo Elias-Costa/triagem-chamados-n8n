@@ -308,7 +308,10 @@
         "options": {
           "timeout": 10000
         }
-      }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000
     },
     {
       "id": "e6601da0-675a-40d3-866a-b874f142ffb6",
@@ -921,14 +924,15 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": null,
   "meta": null,
   "nodeGroups": [],
-  "versionId": "86770e84-046a-4229-b6bc-092db22022cf",
-  "activeVersionId": "86770e84-046a-4229-b6bc-092db22022cf",
-  "versionCounter": 3,
+  "versionId": "6a1793a1-26e2-4d12-8252-b14ced5879b2",
+  "activeVersionId": "6a1793a1-26e2-4d12-8252-b14ced5879b2",
+  "versionCounter": 4,
   "triggerCount": 2,
   "sourceWorkflowId": null,
   "tags": [],

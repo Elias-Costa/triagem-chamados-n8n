@@ -438,14 +438,15 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": null,
   "meta": null,
   "nodeGroups": [],
-  "versionId": "ce4417ed-b53c-43b9-b3fe-12e49cc6ba60",
-  "activeVersionId": "ce4417ed-b53c-43b9-b3fe-12e49cc6ba60",
-  "versionCounter": 1,
+  "versionId": "506b7bc2-febc-4807-8103-14864444e1ad",
+  "activeVersionId": "506b7bc2-febc-4807-8103-14864444e1ad",
+  "versionCounter": 2,
   "triggerCount": 1,
   "sourceWorkflowId": null,
   "tags": [],

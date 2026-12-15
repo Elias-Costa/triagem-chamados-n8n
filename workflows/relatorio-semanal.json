@@ -1,0 +1,176 @@
+{
+  "updatedAt": "2026-12-14T23:29:23.599Z",
+  "createdAt": "2026-12-14T23:29:23.599Z",
+  "id": "RelatorioSemF105",
+  "name": "relatorio-semanal",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "7a872e2a-6eed-5842-a47d-b81c19a1d41b",
+      "name": "Toda segunda às 8h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 8 * * 1"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "92817d6b-5ff2-54d5-a141-871c3e8b6681",
+      "name": "Rodar agora",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        200
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "7ed6d4c1-a4d7-5be5-a1d6-78372ad8b22a",
+      "name": "Resumo da semana",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Resumo da semana anterior para o relatório semanal (RF-09, D-053, D-054).\n-- A semana vai da segunda à 0h até a segunda seguinte à 0h, no fuso de\n-- `horario_util`. Os tempos são em horas úteis (horas_uteis, D-054). Nenhum\n-- título nem descrição de chamado sai daqui.\nWITH cfg AS (\n    SELECT (SELECT valor ->> 'fuso' FROM configuracao WHERE chave = 'horario_util') AS fuso,\n           (SELECT valor #>> '{}' FROM configuracao WHERE chave = 'email_coordenacao') AS coordenacao\n),\nsemana AS (\n    SELECT (date_trunc('week', now() AT TIME ZONE cfg.fuso) - interval '7 days') AT TIME ZONE cfg.fuso AS inicio,\n           date_trunc('week', now() AT TIME ZONE cfg.fuso) AT TIME ZONE cfg.fuso AS fim\n    FROM cfg\n),\n-- Chamados abertos na semana. Os que ainda estão na revisão não têm categoria\n-- nem prioridade.\nabertos AS (\n    SELECT c.categoria, c.prioridade\n    FROM chamados c, semana s\n    WHERE c.aberto_em >= s.inicio AND c.aberto_em < s.fim\n),\n-- Chamados resolvidos na semana, com os tempos desde a abertura (D-035).\nresolvidos AS (\n    SELECT horas_uteis(c.aberto_em, c.primeira_resposta_em) AS horas_primeira_resposta,\n           horas_uteis(c.aberto_em, c.solucao_em) AS horas_solucao,\n           c.primeira_resposta_em <= c.prazo_primeira_resposta AS primeira_resposta_no_prazo,\n           c.solucao_em <= c.prazo_solucao AS solucao_no_prazo\n    FROM chamados c, semana s\n    WHERE c.solucao_em >= s.inicio AND c.solucao_em < s.fim\n),\n-- Pendentes no envio, e os que têm algum prazo vencido.\npendentes AS (\n    SELECT c.situacao,\n           coalesce((c.primeira_resposta_em IS NULL AND c.prazo_primeira_resposta < now())\n                    OR c.prazo_solucao < now(), false) AS vencido\n    FROM chamados c\n    WHERE c.situacao IN ('aberto', 'em_revisao', 'encaminhado', 'em_atendimento')\n),\n-- Revisões feitas na semana (D-037): `antes` vazio quando a classificação falhou.\nrevisoes AS (\n    SELECT e.detalhes\n    FROM eventos_chamado e, semana s\n    WHERE e.tipo = 'revisado' AND e.ocorrido_em >= s.inicio AND e.ocorrido_em < s.fim\n),\nfalhas_semana AS (\n    SELECT f.fluxo\n    FROM falhas f, semana s\n    WHERE f.ocorrida_em >= s.inicio AND f.ocorrida_em < s.fim\n)\nSELECT\n    cfg.coordenacao AS para,\n    to_char(s.inicio AT TIME ZONE cfg.fuso, 'DD/MM/YYYY') AS inicio_texto,\n    to_char((s.fim AT TIME ZONE cfg.fuso) - interval '1 day', 'DD/MM/YYYY') AS fim_texto,\n    (SELECT count(*) FROM abertos) AS abertos,\n    (SELECT jsonb_agg(jsonb_build_object('categoria', x.categoria, 'quantidade', x.quantidade)\n                      ORDER BY x.quantidade DESC, x.categoria)\n     FROM (SELECT f.categoria, count(a.categoria) AS quantidade\n           FROM filas f LEFT JOIN abertos a ON a.categoria = f.categoria\n           GROUP BY f.categoria) x) AS por_categoria,\n    (SELECT count(*) FROM abertos WHERE categoria IS NULL) AS abertos_sem_categoria,\n    (SELECT coalesce(jsonb_object_agg(x.prioridade, x.quantidade), '{}'::jsonb)\n     FROM (SELECT prioridade, count(*) AS quantidade\n           FROM abertos WHERE prioridade IS NOT NULL\n           GROUP BY prioridade) x) AS por_prioridade,\n    (SELECT count(*) FROM abertos WHERE prioridade IS NULL) AS abertos_sem_prioridade,\n    (SELECT count(*) FROM resolvidos) AS resolvidos,\n    (SELECT round(avg(horas_primeira_resposta), 1) FROM resolvidos) AS media_horas_primeira_resposta,\n    (SELECT round(avg(horas_solucao), 1) FROM resolvidos) AS media_horas_solucao,\n    (SELECT count(*) FROM resolvidos WHERE primeira_resposta_no_prazo) AS primeira_resposta_no_prazo,\n    (SELECT count(*) FROM resolvidos WHERE solucao_no_prazo) AS solucao_no_prazo,\n    (SELECT count(*) FROM pendentes) AS pendentes,\n    (SELECT count(*) FROM pendentes WHERE situacao = 'em_revisao') AS pendentes_em_revisao,\n    (SELECT count(*) FROM pendentes WHERE vencido) AS pendentes_vencidos,\n    (SELECT count(*) FROM revisoes) AS revisados,\n    (SELECT count(*) FROM revisoes\n     WHERE detalhes -> 'antes' <> 'null'::jsonb AND (detalhes ->> 'alterou')::boolean) AS revisados_com_mudanca,\n    (SELECT count(*) FROM revisoes WHERE detalhes -> 'antes' = 'null'::jsonb) AS revisados_sem_sugestao,\n    (SELECT count(*) FROM falhas_semana) AS falhas,\n    (SELECT coalesce(jsonb_agg(jsonb_build_object('fluxo', x.fluxo, 'quantidade', x.quantidade)\n                               ORDER BY x.quantidade DESC, x.fluxo), '[]'::jsonb)\n     FROM (SELECT fluxo, count(*) AS quantidade FROM falhas_semana GROUP BY fluxo) x) AS falhas_por_fluxo\nFROM cfg, semana s;",
+        "options": {}
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    },
+    {
+      "id": "5ceecb9b-b132-5d30-a696-9254091cb322",
+      "name": "Montar relatório",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Montar relatório\" (Run Once for Each Item), do fluxo relatorio-semanal.\n// Monta o e-mail do relatório da semana anterior (RF-09, D-053, D-054). O\n// PostgreSQL devolve as contagens e as médias como texto, e o nó as converte.\n// O relatório não copia título nem descrição de nenhum chamado.\nconst PRIORIDADES = [\n  ['critica', 'Crítica'],\n  ['alta', 'Alta'],\n  ['media', 'Média'],\n  ['baixa', 'Baixa'],\n];\n\nconst r = $input.item.json;\nconst n = (valor) => Number(valor ?? 0);\nconst horas = (valor) => `${Number(valor).toFixed(1).replace('.', ',')} h úteis`;\nconst parte = (feitos, total) => `${feitos} de ${total} (${Math.round((100 * feitos) / total)}%)`;\n\nconst resolvidos = n(r.resolvidos);\nconst linhas = [\n  `Relatório da central de chamados, semana de ${r.inicio_texto} a ${r.fim_texto}.`,\n  '',\n  `Chamados abertos na semana: ${n(r.abertos)}`,\n  '',\n  'Por categoria:',\n  ...r.por_categoria.map((c) => `- ${c.categoria}: ${n(c.quantidade)}`),\n  ...(n(r.abertos_sem_categoria) > 0 ? [`- ainda na revisão, sem categoria: ${n(r.abertos_sem_categoria)}`] : []),\n  '',\n  'Por prioridade:',\n  ...PRIORIDADES.map(([valor, rotulo]) => `- ${rotulo}: ${n(r.por_prioridade[valor])}`),\n  ...(n(r.abertos_sem_prioridade) > 0 ? [`- ainda na revisão, sem prioridade: ${n(r.abertos_sem_prioridade)}`] : []),\n  '',\n  `Chamados resolvidos na semana: ${resolvidos}`,\n  ...(resolvidos > 0\n    ? [\n        `- Tempo médio de primeira resposta: ${horas(r.media_horas_primeira_resposta)}`,\n        `- Tempo médio de solução: ${horas(r.media_horas_solucao)}`,\n        `- Primeira resposta no prazo: ${parte(n(r.primeira_resposta_no_prazo), resolvidos)}`,\n        `- Solução no prazo: ${parte(n(r.solucao_no_prazo), resolvidos)}`,\n      ]\n    : []),\n  '',\n  `Pendentes agora: ${n(r.pendentes)}`,\n  `- Na revisão: ${n(r.pendentes_em_revisao)}`,\n  `- Com algum prazo vencido: ${n(r.pendentes_vencidos)}`,\n  '',\n  `Revisados na semana: ${n(r.revisados)}`,\n  `- Com a sugestão do modelo mudada pela triagem: ${n(r.revisados_com_mudanca)}`,\n  `- Sem sugestão, porque a classificação falhou: ${n(r.revisados_sem_sugestao)}`,\n  '',\n  `Falhas dos fluxos na semana: ${n(r.falhas)}`,\n  ...r.falhas_por_fluxo.map((f) => `- ${f.fluxo}: ${n(f.quantidade)}`),\n  '',\n  'Os tempos e os prazos contam só o horário útil.',\n  '',\n  'Central de chamados',\n];\n\nreturn {\n  json: {\n    para: r.para,\n    assunto: `Relatório semanal dos chamados: ${r.inicio_texto} a ${r.fim_texto}`,\n    texto: linhas.join('\\n'),\n  },\n};\n"
+      }
+    },
+    {
+      "id": "78e4cd06-edad-5ac2-aa31-1231646edbc4",
+      "name": "Mandar relatório",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "={{ $json.para }}",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "99b6b60b-7c0d-524f-a9ad-3da21d6a6db4",
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Toda segunda às 8h": {
+      "main": [
+        [
+          {
+            "node": "Resumo da semana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rodar agora": {
+      "main": [
+        [
+          {
+            "node": "Resumo da semana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Resumo da semana": {
+      "main": [
+        [
+          {
+            "node": "Montar relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar relatório": {
+      "main": [
+        [
+          {
+            "node": "Mandar relatório",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "AvisarErroF105Er"
+  },
+  "staticData": {
+    "node:Toda segunda às 8h": {
+      "recurrenceRules": [
+        null
+      ],
+      "recurrenceRuleSignatures": [
+        null
+      ]
+    }
+  },
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "8a807e14-c450-427f-afd8-0cc260f7faf1",
+  "activeVersionId": "8a807e14-c450-427f-afd8-0cc260f7faf1",
+  "versionCounter": 1,
+  "triggerCount": 1,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

@@ -1,0 +1,138 @@
+{
+  "updatedAt": "2026-12-14T23:29:23.599Z",
+  "createdAt": "2026-12-14T23:29:23.599Z",
+  "id": "AvisarErroF105Er",
+  "name": "avisar-erro",
+  "description": null,
+  "active": true,
+  "isArchived": false,
+  "nodes": [
+    {
+      "id": "a2272bf1-5bd0-5bf6-a37c-ee3981848b9f",
+      "name": "Falha em outro fluxo",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "91765456-9844-5124-abc5-9522b22428c5",
+      "name": "Montar aviso",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Nó Code \"Montar aviso\" (Run Once for Each Item), do fluxo avisar-erro.\n// Monta o aviso de falha (RF-11, D-049) só com dados do fluxo e da execução:\n// o nome e o id do fluxo, o nó, a execução, o link, o modo, o horário e o tipo\n// do erro. Nunca copia a mensagem, a pilha nem os dados da execução, que podem\n// trazer dados do chamado: um erro do PostgreSQL traz a linha recusada inteira.\nconst MODOS = {\n  webhook: 'webhook ou formulário',\n  trigger: 'gatilho agendado',\n  integrated: 'subfluxo, chamado por outro fluxo',\n  cli: 'linha de comando',\n  retry: 'nova tentativa de uma execução',\n  internal: 'interno do n8n',\n};\n\n// Só passam textos curtos de formato conhecido; o resto fica vazio.\nconst nome = (valor) =>\n  typeof valor === 'string' && valor.trim() !== '' ? valor.replace(/\\s+/g, ' ').trim().slice(0, 120) : null;\nconst ident = (valor) =>\n  (typeof valor === 'string' || typeof valor === 'number') && /^[A-Za-z0-9_-]{1,40}$/.test(String(valor))\n    ? String(valor)\n    : null;\n\nconst dados = $input.item.json;\nconst execucao = dados.execution ?? {};\nconst erro = execucao.error ?? dados.trigger?.error ?? {};\n\nconst falha = {\n  fluxo: nome(dados.workflow?.name) ?? 'desconhecido',\n  fluxo_id: ident(dados.workflow?.id),\n  execucao_id: ident(execucao.id),\n  no: nome(execucao.lastNodeExecuted ?? erro.node?.name),\n  modo: ident(execucao.mode ?? dados.trigger?.mode),\n  tipo_erro: typeof erro.name === 'string' && /^[A-Za-z]{1,60}$/.test(erro.name) ? erro.name : null,\n};\nconst link = typeof execucao.url === 'string' && /^https?:\\/\\/\\S+$/.test(execucao.url) ? execucao.url : null;\n\nconst assunto = falha.no ? `[Falha] ${falha.fluxo}, no nó \"${falha.no}\"` : `[Falha] ${falha.fluxo}`;\nconst texto = [\n  `O fluxo ${falha.fluxo} falhou.`,\n  '',\n  `Fluxo: ${falha.fluxo}${falha.fluxo_id ? ` (${falha.fluxo_id})` : ''}`,\n  `Nó: ${falha.no ?? 'não informado'}`,\n  `Execução: ${falha.execucao_id ?? 'nenhuma, porque a falha foi no gatilho'}`,\n  ...(link ? [`Link: ${link}`] : []),\n  `Modo: ${MODOS[falha.modo] ?? falha.modo ?? 'não informado'}`,\n  `Tipo do erro: ${falha.tipo_erro ?? 'não informado'}`,\n  `Horário: ${$now.toFormat(\"dd/MM/yyyy 'às' HH:mm:ss\")}`,\n  '',\n  'Este aviso não traz a mensagem do erro, que pode conter dados do chamado (RF-11).',\n  'A causa está na execução, que o n8n guarda por 7 dias.',\n  '',\n  'Central de chamados',\n].join('\\n');\n\nreturn { json: { ...falha, link, assunto, texto } };\n"
+      }
+    },
+    {
+      "id": "8cf3e844-a83c-52d4-a5fb-4581765607ac",
+      "name": "Avisar",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "fromEmail": "Central de chamados <chamados@empresa.test>",
+        "toEmail": "automacao@empresa.test",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "webhookId": "858bf79b-599e-5714-a25e-367a023c506c",
+      "credentials": {
+        "smtp": {
+          "id": "MailpitSmtpF1030",
+          "name": "Mailpit"
+        }
+      }
+    },
+    {
+      "id": "dc44267f-8ae6-5658-a0e2-508a6c0f67d0",
+      "name": "Registrar falha",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "-- Registra a falha avisada (D-050), com os mesmos campos do aviso e sem a\n-- mensagem do erro. Roda depois do e-mail: se o banco estiver fora do ar, o\n-- aviso já saiu, e só o registro falha.\nINSERT INTO falhas (fluxo, fluxo_id, execucao_id, no, modo, tipo_erro)\nVALUES ($1, $2, $3, $4, $5, $6);",
+        "options": {
+          "queryReplacement": "={{ [ $('Montar aviso').item.json.fluxo, $('Montar aviso').item.json.fluxo_id, $('Montar aviso').item.json.execucao_id, $('Montar aviso').item.json.no, $('Montar aviso').item.json.modo, $('Montar aviso').item.json.tipo_erro ] }}"
+        }
+      },
+      "credentials": {
+        "postgres": {
+          "id": "S1lej4EgYoK0u6N8",
+          "name": "Banco atendimento"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Falha em outro fluxo": {
+      "main": [
+        [
+          {
+            "node": "Montar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Montar aviso": {
+      "main": [
+        [
+          {
+            "node": "Avisar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Avisar": {
+      "main": [
+        [
+          {
+            "node": "Registrar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "staticData": null,
+  "meta": null,
+  "nodeGroups": [],
+  "versionId": "463c3c47-305e-4dd5-9c44-b8c0e747a208",
+  "activeVersionId": "463c3c47-305e-4dd5-9c44-b8c0e747a208",
+  "versionCounter": 1,
+  "triggerCount": 0,
+  "sourceWorkflowId": null,
+  "tags": [],
+  "versionMetadata": {
+    "name": null,
+    "description": null
+  }
+}

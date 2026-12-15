@@ -186,7 +186,8 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "AvisarErroF105Er"
   },
   "staticData": {
     "node:A cada 30 minutos": {
@@ -202,9 +203,9 @@
   },
   "meta": null,
   "nodeGroups": [],
-  "versionId": "303a55e8-f659-43df-9326-d1d19836a988",
-  "activeVersionId": "303a55e8-f659-43df-9326-d1d19836a988",
-  "versionCounter": 2,
+  "versionId": "449272b6-4165-4ee3-a2e1-b295c785c9cd",
+  "activeVersionId": "449272b6-4165-4ee3-a2e1-b295c785c9cd",
+  "versionCounter": 3,
   "triggerCount": 1,
   "sourceWorkflowId": null,
   "tags": [],

@@ -45,6 +45,7 @@ Um `.env` criado antes da F1-02 não tem o `AVALIAR_TOKEN`. Acrescente-o com `ec
 | Rodar o eval contra o n8n local e gravar em `avaliacao/resultados/` | `npm run eval -- --modelo ministral-3:3b` |
 | Testar o eval com poucos chamados, sem gravar | `npm run eval -- --modelo ministral-3:3b --limite 5` |
 | Rodar o `monitorar-prazos` uma vez, sem esperar o horário (a porta 5679 já é do n8n em execução) | `docker compose exec -e N8N_RUNNERS_BROKER_PORT=5681 n8n n8n execute --id=MonitorPrazoF104` |
+| Mandar o `relatorio-semanal` agora, com a semana anterior, sem esperar a segunda às 8h | `docker compose exec -e N8N_RUNNERS_BROKER_PORT=5681 n8n n8n execute --id=RelatorioSemF105` |
 
 Endereços, só em `127.0.0.1`: n8n em `http://localhost:5678`, com o formulário de abertura em `/form/abrir-chamado` e o webhook em `POST /webhook/chamados` (D-031), e o formulário da equipe em `/form/atualizar-chamado`, com autenticação básica (D-047); Mailpit em `http://localhost:8025` e PostgreSQL em `localhost:5433` (D-011), com o usuário `atendimento` e a senha `ATENDIMENTO_DB_SENHA` do `.env`. Dentro da rede do Compose, as credenciais do n8n usam `postgres:5432`, no banco `atendimento`, e `mailpit:1025`, um SMTP sem autenticação. O Ollama roda no host, e o n8n o alcança em `http://host.docker.internal:11434`, com o modelo `ministral-3:3b` (D-018).
 
