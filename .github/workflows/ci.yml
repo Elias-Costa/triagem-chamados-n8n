@@ -1,0 +1,33 @@
+# Testes do eval e checagem dos fluxos exportados (RNF-03, RNF-04, D-059).
+# O eval em si não roda aqui: ele precisa do n8n e do Ollama no ar (D-018).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  testes:
+    name: Testes do eval e checagem dos fluxos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Instalar as dependências
+        run: npm ci
+      - name: Checar os tipos
+        run: npm run typecheck
+      - name: Rodar os testes
+        run: npm test
+      - name: Conferir os fluxos de workflows/
+        run: npm run conferir-fluxos
