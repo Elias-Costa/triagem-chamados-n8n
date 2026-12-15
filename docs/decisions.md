@@ -92,6 +92,11 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-052](#d-052--novas-tentativas-no-modelo-e-na-brasilapi) | 2026-12-14 | Novas tentativas no modelo e na BrasilAPI | aceita | — |
 | [D-053](#d-053--envio-do-relatório-semanal) | 2026-12-14 | Envio do relatório semanal | aceita | — |
 | [D-054](#d-054--conteúdo-do-relatório-semanal) | 2026-12-14 | Conteúdo do relatório semanal | aceita | — |
+| [D-055](#d-055--preparação-do-n8n-por-script) | 2026-12-14 | Preparação do n8n por script | aceita | — |
+| [D-056](#d-056--prazo-de-guarda-dos-chamados) | 2026-12-14 | Prazo de guarda dos chamados | aceita | — |
+| [D-057](#d-057--ollama-do-host-no-linux) | 2026-12-14 | Ollama do host no Linux | aceita | — |
+| [D-058](#d-058--demonstração-em-gif) | 2026-12-14 | Demonstração em GIF | aceita | — |
+| [D-059](#d-059--ci-e-checagem-dos-fluxos) | 2026-12-14 | CI e checagem dos fluxos | aceita | — |
 
 ---
 
@@ -888,5 +893,82 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Consequências**: + tempos comparáveis aos prazos, e o relatório mostra o modelo em produção (D-004) e a saúde dos fluxos / − mais uma função em PL/pgSQL, que precisa seguir as mesmas regras de `prazo_util`; o recorte pelos chamados resolvidos na semana mistura chamados abertos em semanas diferentes.
 - **Y-statement**: No contexto de um relatório que pede "o tempo médio" e a parte no prazo, diante de prazos contados em horas úteis, decidimos medir a primeira resposta e a solução em horas úteis, com uma função SQL nova, e acrescentar os pendentes, a revisão humana e as falhas, para que os números sejam comparáveis aos prazos e mostrem a operação, aceitando mais uma função em PL/pgSQL.
 - **Documentos afetados**: requisitos.md §2 (linha do `relatorio-semanal`) e RF-09 · `sql/006_falhas_e_horas_uteis.sql` · `workflows/relatorio-semanal.json`
+- **ADR**: —
+- **Substitui**: —
+
+### D-055 — Preparação do n8n por script
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: Num clone limpo, o n8n não tem nenhuma das 6 credenciais que os fluxos usam, e os fluxos importados entram sem publicação. O JSON de `workflows/` guarda o id e o nome de cada credencial (RNF-03). Criada no editor, uma credencial ganha outro id, e cada nó precisa ser religado a ela. Além disso, o `avisar-erro` só roda se estiver publicado.
+- **Opções consideradas**: 1) Um script só, que cria as credenciais com os ids que os fluxos já usam, importa e publica — um comando e nenhum nó a religar, mas um script a mais, que sobrescreve os fluxos e as credenciais de mesmo id. 2) Tudo à mão, pelo README — nenhum código novo, mas cerca de 25 nós a religar em 8 fluxos. 3) Só as credenciais por script — script menor, mas com 8 fluxos a publicar à mão.
+- **Decisão**: Opção 1, em `scripts/preparar-n8n.sh`. O script lê do `.env` só os quatro valores de que precisa (`ATENDIMENTO_DB_SENHA`, `AVALIAR_TOKEN`, `ABRIR_CHAMADO_TOKEN` e `ATUALIZAR_CHAMADO_SENHA`), sem mostrá-los, e cria as credenciais pela CLI do n8n. Depois chama o `importar-fluxos.sh`, publica os fluxos e espera os formulários e os webhooks responderem. Segue o D-015: Bash, com o `node` de dentro do contêiner.
+- **Consequências**: + quem clona roda um comando, e os nós já apontam para as credenciais certas / − os ids das credenciais ficam escritos no script e precisam acompanhar os de `workflows/`, o que a checagem da CI confere (D-059); rodado num n8n em uso, o script troca os fluxos e as credenciais de mesmo id pelos do repositório e do `.env`.
+- **Y-statement**: No contexto de um clone limpo sem credenciais e com os fluxos por publicar, diante de cerca de 25 nós a religar à mão, decidimos criar as credenciais com os ids que os fluxos já usam e publicar tudo com um script só para que a demonstração suba com um comando, aceitando que ele sobrescreva os fluxos e as credenciais de mesmo id.
+- **Documentos afetados**: `scripts/preparar-n8n.sh` · `README.md` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-056 — Prazo de guarda dos chamados
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O D-006 deixou para o README o prazo de guarda dos chamados, que trazem nome, e-mail e setor do solicitante. O papel `atendimento`, que os fluxos usam, não apaga linhas.
+- **Opções consideradas**: 1) 12 meses depois da solução — cobre um ciclo anual de relatórios, com regra clara. 2) 6 meses depois da solução — menos tempo com dados pessoais guardados, mas sem a comparação entre anos. 3) Sem prazo na demonstração, porque os dados são sintéticos — nada a manter, mas deixa em aberto o que o D-006 prometeu.
+- **Decisão**: Opção 1. O chamado e os eventos dele são apagados 12 meses depois de `solucao_em`. Na F1, a limpeza é manual: o README traz o comando SQL, que roda como superusuário. Um chamado sem solução não vence. É política da empresa fictícia, como os prazos do D-009.
+- **Consequências**: + os dados pessoais do solicitante têm um prazo definido, e os fluxos continuam sem permissão de apagar / − nada apaga sozinho: sem alguém rodar o comando, os dados ficam; o e-mail já enviado está fora dessa regra.
+- **Y-statement**: No contexto de chamados que guardam nome e e-mail do solicitante, diante do prazo que o D-006 deixou para o README, decidimos guardá-los por 12 meses depois da solução, com uma limpeza manual documentada, para cobrir um ciclo anual de relatórios sem dar aos fluxos a permissão de apagar, aceitando que a limpeza dependa de alguém rodar o comando.
+- **Documentos afetados**: `README.md`
+- **ADR**: —
+- **Substitui**: —
+
+### D-057 — Ollama do host no Linux
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: O n8n chama o Ollama em `host.docker.internal` (D-018). O Docker Desktop resolve esse nome sozinho, mas o Docker no Linux não, e o D-018 deixou a solução para a F1-06.
+- **Opções consideradas**: 1) `extra_hosts` no `compose.yaml`, com `host.docker.internal:host-gateway` — o mesmo arquivo serve a todos, mas muda o Compose e recria o contêiner do n8n. 2) Só o README, com um `compose.override.yaml` para quem usa Linux — o `compose.yaml` não muda, mas é um passo a mais, fácil de esquecer.
+- **Decisão**: Opção 1, no serviço `n8n`. O README explica que, no Linux, o Ollama também precisa escutar na interface da ponte do Docker, com `OLLAMA_HOST`, porque por padrão ele só escuta em `127.0.0.1`.
+- **Consequências**: + o Compose é o mesmo em todas as plataformas / − o caminho no Linux não foi testado, e o README diz isso; sem o ajuste do Ollama, no Linux, a classificação falha e os chamados vão à revisão sem sugestão (D-037).
+- **Y-statement**: No contexto de um n8n em contêiner que chama o Ollama do host, diante de um nome que só o Docker Desktop resolve sozinho, decidimos declarar `host.docker.internal` em `extra_hosts` para usar o mesmo `compose.yaml` em todas as plataformas, aceitando entregar o caminho no Linux sem teste.
+- **Documentos afetados**: `compose.yaml` · `README.md`
+- **ADR**: —
+- **Substitui**: —
+
+### D-058 — Demonstração em GIF
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-06 pede um GIF ou vídeo curto da abertura até a solução, sem dizer o formato nem quem grava.
+- **Opções consideradas**: 1) Um GIF gravado pelo agente no clone limpo, com um navegador sem janela e o ffmpeg — aparece direto no README e prova a demonstração no clone, mas não tem som e pesa alguns MB no repositório. 2) Uma gravação de tela feita pelo humano — ritmo e aparência próprios, mas com trabalho manual, e um MP4 do repositório não toca no README.
+- **Decisão**: Opção 1, em `docs/demonstracao.gif`, só com dados sintéticos. As telas são as do n8n e do Mailpit, capturadas enquanto os fluxos rodam. A espera pelo modelo é cortada, e uma legenda identifica cada passo.
+- **Consequências**: + quem abre o repositório vê o fluxo inteiro sem instalar nada / − uma mudança nas telas ou nos e-mails exige gravar de novo; o GIF não mostra o tempo real de cada passo.
+- **Y-statement**: No contexto de um README que precisa mostrar o fluxo da abertura até a solução, diante da escolha entre um GIF e um vídeo, decidimos gravar um GIF no clone limpo, com dados sintéticos, para que ele apareça direto no README, aceitando alguns MB no repositório e uma gravação nova quando as telas mudarem.
+- **Documentos afetados**: `docs/demonstracao.gif` · `README.md`
+- **ADR**: —
+- **Substitui**: —
+
+### D-059 — CI e checagem dos fluxos
+
+- **Data**: 2026-12-14
+- **Status**: aceita
+- **Decisor**: humano (proposta: agente)
+- **Contexto**: A F1-06 pede uma CI no GitHub Actions com os testes do eval e uma checagem de que `workflows/` não tem credencial nem dado fixado. O D-043 acrescentou a comparação das três cópias da remoção de segredos. Faltava dizer em que linguagem a checagem é escrita, o que ela reprova e de que ações a CI depende.
+- **Opções consideradas**: 1) Um script em TypeScript, com testes próprios, nos termos do D-021 — regras testadas, sem dependência nova, e roda também na máquina, antes do commit. 2) `grep` e `jq` direto no arquivo da CI — menos código, mas sem testes e difícil de rodar no Windows. 3) Uma ferramenta pronta de busca de segredos — cobre mais formatos, mas é uma dependência nova e não conhece `pinData`, `shared` nem as cópias.
+- **Decisão**: Opção 1. `npm run conferir-fluxos` reprova:
+  - credencial com algo além do id e do nome, `pinData` com dados e `shared` (RNF-03, D-017);
+  - valor com formato de segredo, inclusive o hexadecimal longo do `.env` (D-016), e valor escrito num campo ou cabeçalho de senha ou token;
+  - e-mail fora do domínio `.test` (D-014);
+  - diferença entre as três cópias da remoção de segredos (D-043);
+  - credencial de um nó que o `scripts/preparar-n8n.sh` não cria com o mesmo id, nome e tipo (D-055).
+
+  A CI roda no Node 24, em cada push na `main` e em cada pull request: `npm ci`, `npm run typecheck`, `npm test` e `npm run conferir-fluxos`. Usa só ações oficiais, `actions/checkout@v7` e `actions/setup-node@v7`, fixadas pela versão principal. O eval não roda na CI, porque precisa do n8n e do Ollama (D-018).
+- **Consequências**: + uma credencial, um dado fixado ou uma cópia divergente reprova o push, e a mensagem não repete o valor / − a busca de segredos é por formato, e um segredo sem formato conhecido, fora de um campo com nome de senha, passa; a versão principal de uma ação pode mudar sem um commit no repositório.
+- **Y-statement**: No contexto de fluxos exportados para um repositório público, diante do risco de uma credencial, um dado fixado ou uma cópia divergente passar na revisão, decidimos conferir `workflows/` na CI com um script em TypeScript testado para barrar esses casos a cada push, aceitando que a busca de segredos seja uma heurística por formato.
+- **Documentos afetados**: `.github/workflows/ci.yml` · `scripts/fluxos.ts` · `scripts/conferir-fluxos.ts` · `package.json` · `tsconfig.json` · `AGENTS.md` (Comandos)
 - **ADR**: —
 - **Substitui**: —
