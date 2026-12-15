@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "Eval da classificação de chamados e checagem dos fluxos exportados (D-021, D-059).",
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"

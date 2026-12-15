@@ -25,29 +25,16 @@ O projeto trata cada um com uma regra que se pode conferir: a limpeza do texto v
 ```mermaid
 flowchart TD
     solicitante(["Solicitante"])
-    triagem(["Triagem"])
-    equipe(["Equipe da fila"])
-    coordenacao(["Coordenação"])
-    modelo[["Ollama local<br/>ministral-3:3b"]]
-    banco[("PostgreSQL<br/>atendimento")]
-
     solicitante -->|"formulário ou webhook"| abrir["abrir-chamado<br/>valida, tira os segredos<br/>e grava com protocolo"]
     abrir --> classificar["classificar-chamado<br/>mascara os dados pessoais,<br/>confere a saída e aplica a matriz"]
-    classificar <-->|"texto sem segredos<br/>e mascarado"| modelo
+    classificar <-->|"texto já limpo"| modelo[["Ollama local<br/>ministral-3:3b"]]
     classificar --> decide{"Precisa<br/>de revisão?"}
-    decide -->|"sim: hoje, todos"| revisar["revisar-chamado<br/>formulário por e-mail"]
-    revisar <-->|"confirma ou corrige"| triagem
-    decide -->|"não"| encaminhar["Encaminha com os prazos<br/>em horário útil"]
+    decide -->|"sim: hoje, todos"| revisar["revisar-chamado<br/>a triagem confirma ou corrige,<br/>num formulário por e-mail"]
+    decide -->|"não"| encaminhar["Encaminhamento<br/>prazos em horário útil, aviso à fila<br/>e confirmação ao solicitante"]
     revisar --> encaminhar
-    encaminhar -->|"aviso"| equipe
-    encaminhar -->|"confirmação"| solicitante
-    equipe -->|"formulário com login"| atualizar["atualizar-chamado<br/>assume, resolve, encerra"]
-    atualizar -->|"em atendimento, solução"| solicitante
-    banco -->|"a cada 30 min"| monitorar["monitorar-prazos<br/>80% e vencimento"]
-    monitorar --> equipe
-    monitorar --> coordenacao
-    banco -->|"segunda, 8h"| relatorio["relatorio-semanal"]
-    relatorio --> coordenacao
+    encaminhar --> atualizar["atualizar-chamado<br/>a equipe assume e resolve,<br/>e o solicitante recebe a solução"]
+    encaminhar -->|"a cada 30 min"| monitorar["monitorar-prazos<br/>avisa a fila em 80% do prazo e,<br/>no vencimento, também a coordenação"]
+    atualizar -->|"toda segunda, 8h"| relatorio["relatorio-semanal<br/>resumo da semana<br/>à coordenação"]
 ```
 
 Os fluxos gravam no banco cada passo do chamado, em `eventos_chamado`. Outros dois fluxos ficam fora do diagrama: o `avaliar`, que o script do eval chama, e o `avisar-erro`, que avisa por e-mail a falha de qualquer fluxo, sem dados do chamado.
@@ -59,7 +46,7 @@ Os fluxos gravam no banco cada passo do chamado, em `eventos_chamado`. Outros do
 | [Saída conferida sem o modelo](docs/decisions.md#d-019--saída-estruturada-sem-o-parser-do-n8n) | Um valor fora da lista manda o chamado à revisão, e não à fila errada |
 | [Horário útil em função SQL](docs/decisions.md#d-029--prazo-em-horário-útil-por-função-sql), com os feriados da BrasilAPI | Uma implementação só do prazo para todos os fluxos, testável no `psql` |
 
-As categorias, a matriz e os prazos estão em [docs/requisitos.md](docs/requisitos.md), e as 59 decisões do projeto, com as opções descartadas, em [docs/decisions.md](docs/decisions.md).
+As categorias, a matriz e os prazos estão em [docs/requisitos.md](docs/requisitos.md), e as 60 decisões do projeto, com as opções descartadas, em [docs/decisions.md](docs/decisions.md).
 
 ## Segredos e dados pessoais
 
@@ -191,3 +178,7 @@ avaliacao/                   conjunto rotulado, script do eval, testes e resulta
 docs/                        requisitos, decisões e a demonstração
 .github/workflows/           CI: tipos, testes e checagem dos fluxos
 ```
+
+## Licença
+
+[MIT](LICENSE). Ela vale para o conteúdo deste repositório. O n8n, o modelo e as imagens do Compose têm licenças próprias.

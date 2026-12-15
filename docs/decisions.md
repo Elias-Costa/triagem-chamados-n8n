@@ -97,6 +97,7 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 | [D-057](#d-057--ollama-do-host-no-linux) | 2026-12-14 | Ollama do host no Linux | aceita | — |
 | [D-058](#d-058--demonstração-em-gif) | 2026-12-14 | Demonstração em GIF | aceita | — |
 | [D-059](#d-059--ci-e-checagem-dos-fluxos) | 2026-12-14 | CI e checagem dos fluxos | aceita | — |
+| [D-060](#d-060--licença-mit) | 2026-12-15 | Licença MIT | aceita | — |
 
 ---
 
@@ -970,5 +971,19 @@ As decisões D-001 a D-009 foram propostas antes da implementação e aceitas pe
 - **Consequências**: + uma credencial, um dado fixado ou uma cópia divergente reprova o push, e a mensagem não repete o valor / − a busca de segredos é por formato, e um segredo sem formato conhecido, fora de um campo com nome de senha, passa; a versão principal de uma ação pode mudar sem um commit no repositório.
 - **Y-statement**: No contexto de fluxos exportados para um repositório público, diante do risco de uma credencial, um dado fixado ou uma cópia divergente passar na revisão, decidimos conferir `workflows/` na CI com um script em TypeScript testado para barrar esses casos a cada push, aceitando que a busca de segredos seja uma heurística por formato.
 - **Documentos afetados**: `.github/workflows/ci.yml` · `scripts/fluxos.ts` · `scripts/conferir-fluxos.ts` · `package.json` · `tsconfig.json` · `AGENTS.md` (Comandos)
+- **ADR**: —
+- **Substitui**: —
+
+### D-060 — Licença MIT
+
+- **Data**: 2026-12-15
+- **Status**: aceita
+- **Decisor**: humano
+- **Contexto**: O repositório é público, mas não tinha arquivo de licença. Sem ela, quem o lê no GitHub não tem permissão para usar, copiar ou modificar o código. A falta foi anotada na entrega da F1-06.
+- **Opções consideradas**: 1) MIT — curta e conhecida, e só pede que o aviso de autoria e o texto da licença sejam mantidos. 2) Sem licença — todos os direitos reservados, o que impede o reaproveitamento de um projeto de portfólio.
+- **Decisão**: Opção 1, no arquivo `LICENSE`, em nome de Elias Costa, com o campo `license` no `package.json`. Ela vale para o conteúdo do repositório: fluxos, SQL, scripts, conjunto do eval e documentação. O n8n, o modelo e as imagens do Compose têm licenças próprias.
+- **Consequências**: + qualquer pessoa pode usar e adaptar o projeto, inclusive em produto fechado / − sem garantia e sem obrigação de devolver melhorias; uma cópia já feita sob a MIT continua valendo se a licença mudar depois.
+- **Y-statement**: No contexto de um repositório público sem licença, diante de um código que ninguém tinha permissão para reaproveitar, decidimos adotar a licença MIT para permitir o uso com uma condição simples, aceitando que ele seja usado também em produtos fechados.
+- **Documentos afetados**: `LICENSE` · `README.md` · `package.json`
 - **ADR**: —
 - **Substitui**: —
