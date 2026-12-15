@@ -48,6 +48,40 @@ Os fluxos gravam no banco cada passo do chamado, em `eventos_chamado`. Outros do
 
 As categorias, a matriz e os prazos estão em [docs/requisitos.md](docs/requisitos.md), e as 60 decisões do projeto, com as opções descartadas, em [docs/decisions.md](docs/decisions.md).
 
+## Arquitetura
+
+```mermaid
+flowchart TD
+    subgraph maquina["Máquina local, com portas só em 127.0.0.1"]
+        navegador(["Navegador<br/>solicitante, triagem e equipe"])
+        cliente(["Outro sistema"])
+        avaliador["Script do eval<br/>Node 24"]
+        subgraph compose["Docker Compose"]
+            n8n["n8n 3.5.7<br/>8 fluxos<br/>porta 5678"]
+            postgres[("PostgreSQL 17<br/>porta 5433")]
+            mailpit["Mailpit<br/>porta 8025"]
+        end
+        ollama[["Ollama<br/>ministral-3:3b"]]
+    end
+    subgraph internet["Internet"]
+        brasilapi["BrasilAPI<br/>feriados nacionais"]
+    end
+
+    navegador -->|"formulários"| n8n
+    navegador -->|"lê os e-mails"| mailpit
+    cliente -->|"webhook com token"| n8n
+    avaliador -->|"webhook com token"| n8n
+    n8n -->|"SQL"| postgres
+    n8n -->|"e-mails"| mailpit
+    n8n -->|"texto mascarado"| ollama
+    n8n -->|"só o ano"| brasilapi
+```
+
+- **O texto do chamado não sai da máquina.** A única chamada dos fluxos para fora é à BrasilAPI, e ela leva só o ano.
+- **O Ollama roda fora do Docker**, direto no host, e o n8n o alcança por `host.docker.internal`.
+- **O PostgreSQL tem dois bancos**, cada um com um usuário próprio: `n8n`, com os dados internos do n8n, e `atendimento`, com os chamados ([D-005](docs/decisions.md#d-005--banco)). Os fluxos usam um usuário que não apaga linhas nem cria tabelas.
+- **O Mailpit recebe todos os e-mails** e não entrega nenhum de verdade.
+
 ## Segredos e dados pessoais
 
 | Onde | O que acontece |
